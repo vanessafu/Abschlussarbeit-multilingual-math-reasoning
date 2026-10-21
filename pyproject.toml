@@ -1,0 +1,28 @@
+[project]
+name = "mmr"
+version = "0.1.0"
+description = "Multilingual math reasoning: does MT training towards a pivot language help low-resource math?"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.3",
+    "transformers>=4.51",   # Qwen3 support
+    "datasets>=2.19",
+    "pyyaml",
+    "tqdm",
+    "pandas",
+    "tabulate",          # DataFrame.to_markdown
+    "pyarrow",
+    "huggingface_hub",   # for scripts/prepare_mclm.py
+]
+
+[project.optional-dependencies]
+vllm = ["vllm>=0.8.5"]
+train = ["trl>=0.17", "peft>=0.15", "accelerate>=1.6"]
+dev = ["pytest"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

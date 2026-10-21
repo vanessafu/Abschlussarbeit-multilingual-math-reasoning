@@ -1,0 +1,15 @@
+.DS_Store
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+.pytest_cache/
+
+# data & results stay out of git
+# data/**
+data/test/m-imo.jsonl
+!data/**/
+!data/README.md
+!data/test/m-imo/*.md
+outputs/
+wandb/

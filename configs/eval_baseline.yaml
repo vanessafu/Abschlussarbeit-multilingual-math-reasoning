@@ -1,0 +1,36 @@
+# Baseline eval of Qwen3-1.7B-Base on MCLM m-imo. Everything for one eval run is set here;
+# any value can be overridden from the command line: --set key.subkey=value
+run_name: baseline_qwen3-1.7b-base_m-imo
+output_dir: outputs/eval
+
+model:
+  path: Qwen/Qwen3-1.7B-Base  
+  dtype: bfloat16
+
+backend: vllm  # vllm (GPU) | hf (debugging)
+backend_kwargs:   
+  gpu_memory_utilization: 0.85
+  max_model_len: 8192
+  # batch_size: 8  # hf only
+
+data:
+  test_file: data/test/m-imo/m-imo.v2_full_latex.jsonl  
+  limit: null # e.g. 3 for a smoke test
+
+languages: [en, de, zh, uk, vi]
+
+prompt_versions: # keys of PROMPT_VERSIONS in src/mmr/prompts.py (not TEXTS keys)
+  - v3_native_direct_boxed
+  - v2_native_cot_boxed
+  - v6_en_direct_boxed
+  - v7_en_cot_boxed
+
+metrics: [em] # defined in src/mmr/scoring.py
+
+generation:
+  temperature: 0.0 
+  top_p: 1.0
+  seed: 42
+  max_new_tokens:
+    direct: 256
+    cot: 4096
