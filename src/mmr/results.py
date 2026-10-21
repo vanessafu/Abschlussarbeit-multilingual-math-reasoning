@@ -52,14 +52,17 @@ def main():
     out = Path(args.runs_dir)
     df.to_csv(out / "results_long.csv", index=False)
 
-    acc = accuracy_table(df, "acc_em")
+    # every acc_<metric> column present in the runs (older runs may lack math_verify -> NaN)
+    metrics = [c for c in df.columns if c.startswith("acc_")]
     no_ans = accuracy_table(df, "no_answer_rate")
-    acc.to_csv(out / "results_acc_em.csv")
     with open(out / "results.md", "w", encoding="utf-8") as f:
-        f.write("## Accuracy (EM)\n\n" + acc.round(3).to_markdown() + "\n\n")
+        for metric in metrics:
+            acc = accuracy_table(df, metric)
+            acc.to_csv(out / f"results_{metric}.csv")
+            f.write(f"## Accuracy ({metric.removeprefix('acc_')})\n\n" + acc.round(3).to_markdown() + "\n\n")
+            print(f"\n== {metric} ==\n" + acc.round(3).to_string())
         f.write("## No-answer rate (format failures)\n\n" + no_ans.round(3).to_markdown() + "\n")
-    print(acc.round(3).to_string())
-    print(f"\nSaved results_long.csv, results_acc_em.csv, results.md to {out}")
+    print(f"\nSaved results_long.csv, results_<metric>.csv, results.md to {out}")
 
 
 if __name__ == "__main__":

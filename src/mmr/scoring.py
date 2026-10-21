@@ -54,7 +54,7 @@ _REPLACE = {
     "−": "-", "–": "-", "，": ",", "≥": "\\geq", "≤": "\\leq", "≠": "\\neq",
     "\\displaystyle": "", "\\left": "", "\\right": "", "\\bmod": "mod", "\\mod": "mod",
 }
-_SPACES = ["\\!", "\\,", "\;", "\\:", "\\quad", "\\qquad", "\\ ", "~", "$", " ", "\u00a0"]
+_SPACES = ["\\!", "\\,", "\\;", "\\:", "\\quad", "\\qquad", "\\ ", "~", "$", " ", "\u00a0"]
 _REGEX = [
     (re.compile(r"\\(?:text|textbf|mathrm|mathbf|operatorname)\{([^{}]*)\}"), r"\1"),  # \text{mod} -> mod
     (re.compile(r"\\pmod\{([^{}]*)\}"), r"mod\1"),                                      # \pmod{4} -> mod4
@@ -77,9 +77,63 @@ def exact_match(pred: str | None, gold: str) -> bool:
     return pred is not None and normalize(pred) == normalize(gold)
 
 
+# Symbolic equivalence via HF math-verify: order of set/tuple elements, "x =" prefixes, equivalent
+# fractions, degree signs. units=False: the default unit stripping eats a trailing variable
+# ("n + c" -> "n +"); degrees are handled without it.
+_MV_CONFIG = None
+
+# Side conditions on a free parameter are dropped (from gold and pred), so "g(n)=n+c" matches
+# "g(n) = n + c,\ c \in \mathbb{Z}_{\ge 0}": "c \in \mathbb{..}", "(x \in \mathbb{..})", "c \geq 0".
+_MV_CONDITION = re.compile(
+    r"^\(?\s*[a-zA-Z]\s*(?:\\in\s*\\mathbb\{?[A-Z]\}?.*|(?:\\geq?|\\geqslant|>|≥)\s*0)\s*\)?$")
+_MV_DROP = re.compile(r"\\text\{\s*(?:and permutations|und Permutationen)\s*\}|\\[ ,;!]|\\q?quad")
+
+
+def _split_top_level(ans: str) -> list[str]:
+    """Split at commas that are not inside (), [], {}."""
+    parts, depth, start = [], 0, 0
+    for i, ch in enumerate(ans):
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(ans[start:i])
+            start = i + 1
+    parts.append(ans[start:])
+    return parts
+
+
+def _mv_clean(ans: str) -> str:
+    ans = _MV_DROP.sub(" ", ans)
+    # "(x \in ...)" after the last answer part, without a separating comma
+    ans = re.sub(r"\s*\(\s*[a-zA-Z]\s*\\in\s*\\mathbb[^()]*\)\s*$", "", ans)
+    parts = [p.strip() for p in _split_top_level(ans)]
+    kept = [p for p in parts if not _MV_CONDITION.match(p)]
+    return ", ".join(kept or parts)
+
+
+def math_verify_match(pred: str | None, gold: str) -> bool:
+    global _MV_CONFIG
+    if pred is None:
+        return False
+    from latex2sympy2_extended import NormalizationConfig
+    from math_verify import ExprExtractionConfig, LatexExtractionConfig, parse, verify
+    if _MV_CONFIG is None:
+        _MV_CONFIG = [LatexExtractionConfig(normalization_config=NormalizationConfig(
+            basic_latex=True, units=False, malformed_operators=False, nits=False, boxed="all",
+            equations=False)), ExprExtractionConfig()]
+    try:
+        g = parse(f"${_mv_clean(gold)}$", extraction_config=_MV_CONFIG)
+        p = parse(f"${_mv_clean(pred)}$", extraction_config=_MV_CONFIG)
+        return bool(g and p and verify(g, p))  # order matters: verify(gold, pred)
+    except Exception:
+        return False
+
+
 METRICS = {
     "em": exact_match,
-    # "math_verify": ...,   # later: symbolic equivalence
+    "math_verify": math_verify_match,
 }
 
 

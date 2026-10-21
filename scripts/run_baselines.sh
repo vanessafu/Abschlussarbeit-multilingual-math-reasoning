@@ -3,14 +3,15 @@
 #
 #   scripts/run_baselines.sh                    # full run (finished runs are skipped)
 #   FORCE=1 scripts/run_baselines.sh            # re-run everything
-#   scripts/run_baselines.sh data.limit=3       # extra --set overrides for every run (smoke test)
+#   OUT_DIR=outputs/eval/smoke scripts/run_baselines.sh data.limit=3   # smoke test, kept apart so the
+#                                                                     # full run doesn't skip it as done
 #
-# Results: outputs/eval/baselines/<model>__<test_file>/  +  outputs/eval/baselines/results.md
+# Results: $OUT_DIR/<model>__<test_file>/  +  $OUT_DIR/results.md   (OUT_DIR default: outputs/eval/baselines)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 CONFIG=configs/eval_baseline.yaml
-OUT_DIR=outputs/eval/baselines
+OUT_DIR="${OUT_DIR:-outputs/eval/baselines}"
 # Same generation budget for all models so they are comparable. Qwen2.5-Math-7B has a 4096-token
 # context; prompts are < ~1k tokens, so CoT gets 3072 new tokens everywhere.
 COT_TOKENS=3072

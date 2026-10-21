@@ -13,6 +13,7 @@ dependencies = [
     "tabulate",          # DataFrame.to_markdown
     "pyarrow",
     "huggingface_hub",   # for scripts/prepare_mclm.py
+    "math-verify[antlr4_13_2]",  # math_verify metric (symbolic answer equivalence)
 ]
 
 [project.optional-dependencies]

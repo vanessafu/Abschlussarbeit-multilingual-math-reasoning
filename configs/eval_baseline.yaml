@@ -25,7 +25,7 @@ prompt_versions: # keys of PROMPT_VERSIONS in src/mmr/prompts.py (not TEXTS keys
   - v6_en_direct_boxed
   - v7_en_cot_boxed
 
-metrics: [em] # defined in src/mmr/scoring.py
+metrics: [em, math_verify] # defined in src/mmr/scoring.py
 
 generation:
   temperature: 0.0 
