@@ -27,6 +27,8 @@ MODELS=(
 SETTINGS=(
   "data/test/m-imo/m-imo.v2_full_latex.jsonl|[v3_native_direct_boxed,v2_native_cot_boxed,v6_en_direct_boxed,v7_en_cot_boxed]"
   "data/test/m-imo/m-imo.v3_math_latex.jsonl|[v1_native_direct,v2_native_cot_boxed,v3_native_direct_boxed,v4_en_direct,v5_en_cot,v6_en_direct_boxed,v7_en_cot_boxed]"
+  "data/test/benchmax-math/benchmax-math.fixed_with_uk.jsonl|[v1_native_direct,v2_native_cot_boxed,v3_native_direct_boxed,v4_en_direct,v5_en_cot,v6_en_direct_boxed,v7_en_cot_boxed]"
+
 )
 
 FAILED=()
