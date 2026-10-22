@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Baselines: 3 base models x 2 test-file settings, then one results table.
+# Baselines: 3 base models x test-file settings, then one results table
+# (+ MCLM = m-imo + mt-aime2024 + mt-math100 pooled, see mmr.results).
 #
 #   scripts/run_baselines.sh                    # full run (finished runs are skipped)
 #   FORCE=1 scripts/run_baselines.sh            # re-run everything
@@ -28,7 +29,13 @@ SETTINGS=(
   "data/test/m-imo/m-imo.v2_full_latex.jsonl|[v3_native_direct_boxed,v2_native_cot_boxed,v6_en_direct_boxed,v7_en_cot_boxed]"
   "data/test/m-imo/m-imo.v3_math_latex.jsonl|[v1_native_direct,v2_native_cot_boxed,v3_native_direct_boxed,v4_en_direct,v5_en_cot,v6_en_direct_boxed,v7_en_cot_boxed]"
   "data/test/benchmax-math/benchmax-math.fixed_with_uk.jsonl|[v1_native_direct,v2_native_cot_boxed,v3_native_direct_boxed,v4_en_direct,v5_en_cot,v6_en_direct_boxed,v7_en_cot_boxed]"
-
+  "data/test/m-imo/m-imo.v1_fixed.jsonl|[v1_native_direct,v2_native_cot_boxed,v3_native_direct_boxed,v4_en_direct,v5_en_cot,v6_en_direct_boxed,v7_en_cot_boxed]"
+  "data/test/mt-aime2024/mt-aime2024.v2_full_latex.jsonl|[v3_native_direct_boxed,v2_native_cot_boxed,v6_en_direct_boxed,v7_en_cot_boxed]"
+  "data/test/mt-aime2024/mt-aime2024.v3_math_latex.jsonl|[v1_native_direct,v2_native_cot_boxed,v3_native_direct_boxed,v4_en_direct,v5_en_cot,v6_en_direct_boxed,v7_en_cot_boxed]"
+  "data/test/mt-aime2024/mt-aime2024.v1_fixed.jsonl|[v1_native_direct,v2_native_cot_boxed,v3_native_direct_boxed,v4_en_direct,v5_en_cot,v6_en_direct_boxed,v7_en_cot_boxed]"
+  "data/test/mt-math100/mt-math100.v2_full_latex.jsonl|[v3_native_direct_boxed,v2_native_cot_boxed,v6_en_direct_boxed,v7_en_cot_boxed]"
+  "data/test/mt-math100/mt-math100.v3_math_latex.jsonl|[v1_native_direct,v2_native_cot_boxed,v3_native_direct_boxed,v4_en_direct,v5_en_cot,v6_en_direct_boxed,v7_en_cot_boxed]"
+  "data/test/mt-math100/mt-math100.v1_fixed.jsonl|[v1_native_direct,v2_native_cot_boxed,v3_native_direct_boxed,v4_en_direct,v5_en_cot,v6_en_direct_boxed,v7_en_cot_boxed]"
 )
 
 FAILED=()

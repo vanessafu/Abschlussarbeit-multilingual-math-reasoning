@@ -1,6 +1,7 @@
 """Collect summary.json files of several eval runs into one table.
 
     python -m mmr.results --runs_dir outputs/eval/baselines        # -> results.csv + results.md there
+    # results.md also has the MCLM score: m-imo + mt-aime2024 + mt-math100 pooled per variant
     # in a notebook:  from mmr.results import load_results
 """
 
@@ -32,6 +33,28 @@ def load_results(runs_dir: str | Path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+# MCLM test set = these three pooled; test files are named <dataset>.<variant>.jsonl
+MCLM_PARTS = ["m-imo", "mt-aime2024", "mt-math100"]
+
+
+def mclm_combined(df: pd.DataFrame) -> pd.DataFrame:
+    """Pool the MCLM parts per (model, variant, prompt version, lang): sum of correct / sum of n.
+    Only where all parts have results, so a missing run can't silently shift the score."""
+    parts = df["test_file"].str.split(".", n=1)
+    sub = df.assign(dataset=parts.str[0], variant=parts.str[1])
+    sub = sub[sub["dataset"].isin(MCLM_PARTS) & sub["variant"].notna()]
+    rates = [c for c in df.columns if c.startswith("acc_")] + ["no_answer_rate"]
+    keys = ["model", "variant", "prompt_version", "lang"]
+    sub[rates] = sub[rates].mul(sub["n"], axis=0)  # rates -> counts
+    g = sub.groupby(keys)
+    out = g[rates + ["n"]].agg(lambda x: x.sum(skipna=False))  # NaN (metric missing in a part) stays NaN
+    out = out[g["dataset"].nunique() == len(MCLM_PARTS)]
+    out[rates] = out[rates].div(out["n"], axis=0)
+    out = out.reset_index()
+    out["test_file"] = "mclm." + out.pop("variant")
+    return out
+
+
 def accuracy_table(df: pd.DataFrame, metric: str = "acc_em") -> pd.DataFrame:
     """Rows: model x test file x prompt version; columns: languages + mean."""
     langs = list(dict.fromkeys(df["lang"]))  # keep config order
@@ -55,6 +78,7 @@ def main():
     # every acc_<metric> column present in the runs (older runs may lack math_verify -> NaN)
     metrics = [c for c in df.columns if c.startswith("acc_")]
     no_ans = accuracy_table(df, "no_answer_rate")
+    mclm = mclm_combined(df)
     with open(out / "results.md", "w", encoding="utf-8") as f:
         for metric in metrics:
             acc = accuracy_table(df, metric)
@@ -62,7 +86,15 @@ def main():
             f.write(f"## Accuracy ({metric.removeprefix('acc_')})\n\n" + acc.round(3).to_markdown() + "\n\n")
             print(f"\n== {metric} ==\n" + acc.round(3).to_string())
         f.write("## No-answer rate (format failures)\n\n" + no_ans.round(3).to_markdown() + "\n")
-    print(f"\nSaved results_long.csv, results_<metric>.csv, results.md to {out}")
+        if not mclm.empty:
+            mclm.to_csv(out / "results_mclm_long.csv", index=False)
+            f.write(f"\n# MCLM ({' + '.join(MCLM_PARTS)}, pooled: sum correct / sum n)\n\n")
+            for metric in metrics:
+                acc = accuracy_table(mclm, metric)
+                acc.to_csv(out / f"results_mclm_{metric}.csv")
+                f.write(f"## Accuracy ({metric.removeprefix('acc_')})\n\n" + acc.round(3).to_markdown() + "\n\n")
+                print(f"\n== MCLM {metric} ==\n" + acc.round(3).to_string())
+    print(f"\nSaved results_long.csv, results_<metric>.csv, results_mclm_*.csv, results.md to {out}")
 
 
 if __name__ == "__main__":

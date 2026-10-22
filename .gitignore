@@ -9,6 +9,7 @@ __pycache__/
 # data/**
 data/test/m-imo.jsonl
 data/test/mt-aime2024.jsonl
+data/test/mt-math100.jsonl
 data/test/benchmax-math/benchmax-math.jsonl
 !data/**/
 !data/README.md
