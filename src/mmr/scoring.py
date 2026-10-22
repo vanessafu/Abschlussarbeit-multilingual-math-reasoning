@@ -63,7 +63,19 @@ _REGEX = [
 ]
 
 
+# An answer that is one number with thousands separators ("70,000", "\$70{,}000", "70\,000") ->
+# "70000". Only the whole answer, so tuples like "(1,100)" stay intact. "." is not treated as a
+# separator (de/vi "70.000"): it is ambiguous with decimals.
+_THOUSANDS = re.compile(r"(\\\$)?\s*(\d{1,3}(?:(?:,|\{,\}|\\,|\\ |\s)\d{3})+)")
+
+
+def strip_thousands(ans: str) -> str:
+    m = _THOUSANDS.fullmatch(ans.strip())
+    return (m[1] or "") + re.sub(r"\D", "", m[2]) if m else ans
+
+
 def normalize(ans: str) -> str:
+    ans = strip_thousands(ans)
     for a, b in _REPLACE.items():
         ans = ans.replace(a, b)
     for pattern, repl in _REGEX:
@@ -105,7 +117,7 @@ def _split_top_level(ans: str) -> list[str]:
 
 
 def _mv_clean(ans: str) -> str:
-    ans = _MV_DROP.sub(" ", ans)
+    ans = _MV_DROP.sub(" ", strip_thousands(ans))
     # "(x \in ...)" after the last answer part, without a separating comma
     ans = re.sub(r"\s*\(\s*[a-zA-Z]\s*\\in\s*\\mathbb[^()]*\)\s*$", "", ans)
     parts = [p.strip() for p in _split_top_level(ans)]

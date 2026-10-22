@@ -8,6 +8,8 @@ __pycache__/
 # data & results stay out of git
 # data/**
 data/test/m-imo.jsonl
+data/test/mt-aime2024.jsonl
+data/test/benchmax-math/benchmax-math.jsonl
 !data/**/
 !data/README.md
 !data/test/m-imo/*.md

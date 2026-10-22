@@ -21,6 +21,7 @@ src/mmr/
   utils.py               # config loading (+ --set overrides), jsonl io, seeding
 scripts/
   prepare_mclm.py        # download MCLM -> data/test/m-imo.jsonl
+  prepare_benchmax_math.py  # download BenchMAX_Math (MGSM) -> data/test/benchmax-math/benchmax-math.jsonl
   eval.sh, train_mt.sh
 tests/
 outputs/eval/<run_name>/ # config.yaml, summary.json, <prompt_version>/predictions_<lang>.jsonl

@@ -41,6 +41,10 @@ def main():
     if skipped:
         print(f"Skipping {len(skipped)} problems without a gold answer: {skipped}")
     data = [ex for ex in data if ex.get("answer") is not None][: cfg["data"].get("limit")]
+    missing_langs = [l for l in cfg["languages"] if l not in data[0]]
+    if missing_langs:  # e.g. BenchMAX has no uk
+        print(f"Skipping languages not in {cfg['data']['test_file']}: {missing_langs}")
+        cfg["languages"] = [l for l in cfg["languages"] if l not in missing_langs]
     for v in cfg["prompt_versions"]:
         if v not in PROMPT_VERSIONS:
             raise SystemExit(f"Unknown prompt version {v!r}; choose from {list(PROMPT_VERSIONS)}")

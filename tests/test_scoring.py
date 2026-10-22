@@ -89,3 +89,62 @@ CASES = [
 def test_metrics(pred, pid, em, mv):
     assert exact_match(pred, GOLD[pid]) is em
     assert math_verify_match(pred, GOLD[pid]) is mv
+
+
+# ---------------------------------------------------------------- BenchMAX_Math (MGSM)
+BM_FILE = Path(__file__).parent.parent / "data/test/benchmax-math/benchmax-math.jsonl"
+BM_GOLD = {r["id"]: r["answer"] for r in map(json.loads, open(BM_FILE, encoding="utf-8"))}
+
+
+def test_bm_gold_are_positive_integers():
+    assert len(BM_GOLD) == 250
+    assert all(a.isdigit() and int(a) > 0 for a in BM_GOLD.values())
+
+
+@pytest.mark.parametrize("metric", [exact_match, math_verify_match])
+@pytest.mark.parametrize("pid", sorted(BM_GOLD))
+def test_bm_gold_matches_itself(metric, pid):
+    assert metric(BM_GOLD[pid], BM_GOLD[pid])
+
+
+@pytest.mark.parametrize("pid", sorted(BM_GOLD))
+def test_bm_gold_with_thousands_separator(pid):
+    spelled = f"{int(BM_GOLD[pid]):,}"  # 70000 -> "70,000"
+    assert exact_match(spelled, BM_GOLD[pid])
+    assert math_verify_match(spelled, BM_GOLD[pid])
+
+
+# (pred, problem id, em, math_verify). Gold: bm-0 = 18, bm-2 = 70000, bm-230 = 276000, bm-228 = 1
+BM_CASES = [
+    ("18", "benchmax-math-0", True, True),
+    ("17", "benchmax-math-0", False, False),
+    ("\\$18", "benchmax-math-0", False, True),
+    ("18.00", "benchmax-math-0", False, True),
+    ("x = 18", "benchmax-math-0", False, True),
+    ("18 美元", "benchmax-math-0", False, True),
+    ("18 đô la", "benchmax-math-0", False, True),
+    ("1,8", "benchmax-math-0", False, False),
+    ("70,000", "benchmax-math-2", True, True),
+    ("70{,}000", "benchmax-math-2", True, True),
+    ("70\\,000", "benchmax-math-2", True, True),
+    ("70 000", "benchmax-math-2", True, True),
+    ("\\$70,000", "benchmax-math-2", False, True),
+    ("7,000", "benchmax-math-2", False, False),
+    ("276,000", "benchmax-math-230", True, True),
+    ("1", "benchmax-math-228", True, True),
+    # known limitations (not handled on purpose / yet):
+    ("70.000", "benchmax-math-2", False, False),           # de/vi separator, ambiguous with decimals
+    ("18 dollars", "benchmax-math-0", False, False),       # English unit words
+    ("18\\text{ dollars}", "benchmax-math-0", False, False),
+]
+
+
+@pytest.mark.parametrize("pred, pid, em, mv", BM_CASES)
+def test_bm_metrics(pred, pid, em, mv):
+    assert exact_match(pred, BM_GOLD[pid]) is em
+    assert math_verify_match(pred, BM_GOLD[pid]) is mv
+
+
+def test_bm_tuple_not_merged():  # thousands rule must not touch m-imo style tuples
+    assert not exact_match("(1,100)", "1100")
+    assert not math_verify_match("(1,100)", "1100")
