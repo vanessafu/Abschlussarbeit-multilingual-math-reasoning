@@ -64,6 +64,53 @@ def accuracy_table(df: pd.DataFrame, metric: str = "acc_em") -> pd.DataFrame:
     return table
 
 
+def _md(table: pd.DataFrame) -> str:
+    return table.round(3).to_markdown(index=False) + "\n\n"
+
+
+def best_table(df: pd.DataFrame, metric: str) -> pd.DataFrame:
+    """Per test file x language (+ mean): the (model, prompt version) with the highest accuracy."""
+    acc = accuracy_table(df, metric)
+    rows = []
+    for test_file, sub in acc.groupby(level="test_file", sort=True):
+        for col in sub.columns:
+            if sub[col].isna().all():
+                continue
+            model, _, version = sub[col].idxmax()
+            rows.append({"test_file": test_file, "lang": col, "model": model,
+                         "prompt_version": version, metric.removeprefix("acc_"): sub[col].max()})
+    return pd.DataFrame(rows)
+
+
+def write_per_test_file(f, df: pd.DataFrame, metrics: list[str]) -> None:
+    """One section per test file. Per metric: one table per model (rows: prompt versions) and one
+    per prompt version (rows: models); then the no-answer rate and the best setting per language."""
+    for test_file in sorted(df["test_file"].unique()):
+        sub = df[df["test_file"] == test_file]
+        f.write(f"## {test_file}\n\n")
+        for metric in metrics:
+            table = accuracy_table(sub, metric).droplevel("test_file").reset_index()
+            f.write(f"### {metric.removeprefix('acc_')}\n\n")
+            for model, t in table.groupby("model", sort=True):
+                f.write(f"#### model: {model}\n\n" + _md(t.drop(columns="model")))
+            for version, t in table.groupby("prompt_version", sort=True):
+                f.write(f"#### prompt: {version}\n\n" + _md(t.drop(columns="prompt_version")))
+        no_ans = accuracy_table(sub, "no_answer_rate").droplevel("test_file").reset_index()
+        f.write("### no-answer rate\n\n" + _md(no_ans))
+        for metric in metrics:
+            best = best_table(sub, metric).drop(columns="test_file")
+            f.write(f"### best setting per language ({metric.removeprefix('acc_')})\n\n" + _md(best))
+
+
+def write_best_overview(f, df: pd.DataFrame, metrics: list[str]) -> None:
+    """Across test files: the best (model, prompt version) by mean accuracy over languages."""
+    f.write("# Best setting per test file (by mean over languages)\n\n")
+    for metric in metrics:
+        best = best_table(df, metric)
+        best = best[best["lang"] == "mean"].drop(columns="lang")
+        f.write(f"## {metric.removeprefix('acc_')}\n\n" + _md(best))
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--runs_dir", default="outputs/eval/baselines")
@@ -77,23 +124,21 @@ def main():
 
     # every acc_<metric> column present in the runs (older runs may lack math_verify -> NaN)
     metrics = [c for c in df.columns if c.startswith("acc_")]
-    no_ans = accuracy_table(df, "no_answer_rate")
+    for metric in metrics:
+        acc = accuracy_table(df, metric)
+        acc.to_csv(out / f"results_{metric}.csv")
+        print(f"\n== {metric} ==\n" + acc.round(3).to_string())
     mclm = mclm_combined(df)
     with open(out / "results.md", "w", encoding="utf-8") as f:
-        for metric in metrics:
-            acc = accuracy_table(df, metric)
-            acc.to_csv(out / f"results_{metric}.csv")
-            f.write(f"## Accuracy ({metric.removeprefix('acc_')})\n\n" + acc.round(3).to_markdown() + "\n\n")
-            print(f"\n== {metric} ==\n" + acc.round(3).to_string())
-        f.write("## No-answer rate (format failures)\n\n" + no_ans.round(3).to_markdown() + "\n")
+        f.write("# Results per test file\n\n")
+        write_per_test_file(f, df, metrics)
         if not mclm.empty:
             mclm.to_csv(out / "results_mclm_long.csv", index=False)
-            f.write(f"\n# MCLM ({' + '.join(MCLM_PARTS)}, pooled: sum correct / sum n)\n\n")
             for metric in metrics:
-                acc = accuracy_table(mclm, metric)
-                acc.to_csv(out / f"results_mclm_{metric}.csv")
-                f.write(f"## Accuracy ({metric.removeprefix('acc_')})\n\n" + acc.round(3).to_markdown() + "\n\n")
-                print(f"\n== MCLM {metric} ==\n" + acc.round(3).to_string())
+                accuracy_table(mclm, metric).to_csv(out / f"results_mclm_{metric}.csv")
+            f.write(f"# MCLM ({' + '.join(MCLM_PARTS)}, pooled: sum correct / sum n)\n\n")
+            write_per_test_file(f, mclm, metrics)
+        write_best_overview(f, pd.concat([df, mclm]), metrics)
     print(f"\nSaved results_long.csv, results_<metric>.csv, results_mclm_*.csv, results.md to {out}")
 
 

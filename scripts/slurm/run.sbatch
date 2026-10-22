@@ -8,7 +8,7 @@
 #SBATCH --job-name=mmr
 #SBATCH --partition=a100
 #SBATCH --gres=gpu:a100:1
-#SBATCH --time=12:00:00
+#SBATCH --time=9:00:00
 #SBATCH --output=outputs/slurm/%x-%j.out
 #SBATCH --export=NONE
 
