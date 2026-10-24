@@ -25,13 +25,13 @@ def test_last_boxed(text, expected):
 
 
 def test_extract_per_version():
-    assert extract_answer(" 1003\nmore", V["v1_native_direct"], "de") == "1003"
-    assert extract_answer(" $3n$.", V["v4_en_direct"], "vi") == "3n"
-    assert extract_answer("... daher \\boxed{2016}.", V["v2_native_cot_boxed"], "de") == "2016"
-    assert extract_answer(" 2016", V["v3_native_direct_boxed"], "de") is None  # format failure
-    assert extract_answer("... Final answer: $n^2-n+1$.", V["v5_en_cot"], "uk") == "n^2-n+1"
-    assert extract_answer("... 最终答案：6", V["v5_en_cot"], "zh") is None  # v5 expects English marker
-    assert extract_answer("", V["v1_native_direct"], "en") is None
+    assert extract_answer(" 1003\nmore", V["v1-native_direct"], "de") == "1003"
+    assert extract_answer(" $3n$.", V["v1-en_direct"], "vi") == "3n"
+    assert extract_answer("... daher \\boxed{2016}.", V["v1-native_cot_boxed"], "de") == "2016"
+    assert extract_answer(" 2016", V["v1-native_direct_boxed"], "de") is None  # format failure
+    assert extract_answer("... Final answer: $n^2-n+1$.", V["v1-en_cot"], "uk") == "n^2-n+1"
+    assert extract_answer("... 最终答案：6", V["v1-en_cot"], "zh") is None  # v1-en_cot expects the English marker
+    assert extract_answer("", V["v1-native_direct"], "en") is None
 
 
 def test_gold_identical_across_test_files():
@@ -92,7 +92,7 @@ def test_metrics(pred, pid, em, mv):
 
 
 # ---------------------------------------------------------------- BenchMAX_Math (MGSM)
-BM_FILE = Path(__file__).parent.parent / "data/test/benchmax-math/benchmax-math.jsonl"
+BM_FILE = Path(__file__).parent.parent / "data/test/benchmax-math/benchmax-math.fixed_with_uk.jsonl"
 BM_GOLD = {r["id"]: r["answer"] for r in map(json.loads, open(BM_FILE, encoding="utf-8"))}
 
 
@@ -148,3 +148,10 @@ def test_bm_metrics(pred, pid, em, mv):
 def test_bm_tuple_not_merged():  # thousands rule must not touch m-imo style tuples
     assert not exact_match("(1,100)", "1100")
     assert not math_verify_match("(1,100)", "1100")
+
+
+def test_extract_few_shot():
+    # v2 solutions are written in the problem language, so the marker is the problem language's
+    assert extract_answer(" ... Đáp án cuối cùng: 26", V["v2-en_cot"], "vi") == "26"
+    assert extract_answer(" ... Final answer: 26", V["v2-en_cot"], "vi") is None
+    assert extract_answer(" \\boxed{2, 3}", V["v2-zh_direct_boxed"], "vi") == "2, 3"

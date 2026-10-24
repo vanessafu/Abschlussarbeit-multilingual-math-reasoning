@@ -9,7 +9,7 @@ import yaml
 def load_config(path: str, overrides: list[str] | None = None) -> dict:
     """Load a YAML config and apply `key.subkey=value` overrides (values parsed as YAML).
 
-    e.g. --set generation.max_new_tokens.cot=4096 "prompt_versions=[v2_native_cot_boxed]"
+    e.g. --set generation.max_new_tokens.cot=4096 "prompt_versions=[v1-native_cot_boxed]"
     """
     with open(path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)

@@ -1,0 +1,60 @@
+"""All prompt text: math eval prompt sets + the MT training template.
+
+A prompt version is named "<set>-<instruction>_<variant>", e.g. "v1-native_cot_boxed", "v2-en_direct".
+
+    set               "v1" zero-shot (prompt_v1_base_zeroshot.py)
+                      "v2" two-shot, reasoning in the problem language (prompt_v2_base_fewshot.py)
+    instruction_lang  "native" (the test language) | "en" | "zh" (pivot instruction for another language)
+    cot               False = answer directly | True = step-by-step reasoning first
+    answer_format     "plain" | "boxed" (final answer inside \\boxed{})
+
+Shared pieces (language names, answer labels, placeholder filling) are in utils.py. To add a prompt set,
+add a module with INSTRUCTIONS, label_language() and build_prompt() and register it in PROMPT_SETS.
+After changing a prompt, regenerate the docs: python scripts/write_prompt_docs.py
+"""
+
+from mmr.prompts import prompt_v1_base_zeroshot, prompt_v2_base_fewshot
+from mmr.prompts.utils import LABELS, LANG_NAMES, LANG_NAMES_IN, PromptVersion, instruction_language
+
+PROMPT_SETS = {"v1": prompt_v1_base_zeroshot, "v2": prompt_v2_base_fewshot}
+
+_VARIANTS = {  # variant name -> (cot, answer_format)
+    "direct":       (False, "plain"),
+    "cot":          (True,  "plain"),
+    "direct_boxed": (False, "boxed"),
+    "cot_boxed":    (True,  "boxed"),
+}
+PROMPT_VERSIONS = {
+    f"{s}-{instr}_{name}": PromptVersion(instr, cot, fmt, s)
+    for s in PROMPT_SETS for instr in ("native", "en", "zh") for name, (cot, fmt) in _VARIANTS.items()
+}
+
+
+def get_labels(version: PromptVersion, test_lang: str) -> dict:
+    """The answer labels (question / answer / solution / final) this prompt uses."""
+    return LABELS[PROMPT_SETS[version.prompt_set].label_language(version, test_lang)]
+
+
+def build_math_prompt(question: str, version: PromptVersion, test_lang: str) -> str:
+    return PROMPT_SETS[version.prompt_set].build_prompt(question, version, test_lang)
+
+
+def stop_strings(version: PromptVersion, test_lang: str) -> list[str]:
+    """Base models keep generating new questions; cut there. Direct answers are one block."""
+    q = get_labels(version, test_lang)["question"]
+    stops = [f"\n{q}", "\n\n\n"]
+    if not version.cot:
+        stops.append("\n\n")
+    return stops
+
+
+#  MT training
+MT_TEMPLATE = "Translate the following {src_name} text into {tgt_name}.\n{src_name}: {src}\n{tgt_name}:"
+
+
+def build_mt_example(src: str, tgt: str, src_lang: str, tgt_lang: str) -> dict:
+    src_name, tgt_name = LANG_NAMES[src_lang], LANG_NAMES[tgt_lang]
+    return {
+        "prompt": MT_TEMPLATE.format(src_name=src_name, tgt_name=tgt_name, src=src.strip()),
+        "completion": " " + tgt.strip(),
+    }

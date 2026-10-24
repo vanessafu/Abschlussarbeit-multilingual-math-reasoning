@@ -8,7 +8,7 @@ register it in METRICS, then list it under `metrics:` in the config.
 
 import re
 
-from mmr.prompts import PromptVersion, get_texts
+from mmr.prompts import PromptVersion, get_labels
 
 
 # ---------------------------------------------------------------- extraction
@@ -34,7 +34,7 @@ def extract_answer(completion: str, version: PromptVersion, test_lang: str) -> s
     if version.answer_format == "boxed":
         ans = last_boxed(completion)
     elif version.cot:
-        marker = get_texts(version, test_lang)["final"]
+        marker = get_labels(version, test_lang)["final"]
         idx = completion.rfind(marker)
         ans = completion[idx + len(marker):].strip().split("\n")[0] if idx != -1 else None
     else:  # direct plain answer: first non-empty line

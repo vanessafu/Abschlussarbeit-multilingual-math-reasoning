@@ -4,6 +4,9 @@
 #   sbatch scripts/slurm/run.sbatch scripts/run_baselines.sh data.limit=3   # smoke test
 #   sbatch scripts/slurm/run.sbatch scripts/eval.sh configs/eval_baseline.yaml
 #   sbatch --time=02:00:00 --job-name=mt scripts/slurm/run.sbatch scripts/train_mt.sh configs/train_mt_vi-zh.yaml
+#sbatch --job-name=v1-add scripts/slurm/run.sbatch scripts/run_baselines.sh
+#sbatch --job-name=v2 scripts/slurm/run.sbatch env PROMPT_SET=v2 scripts/run_baselines.sh
+
 # 80 GB A100s only: add --constraint=a100_80. More GPUs: --gres=gpu:a100:N (16 CPU cores come with each GPU).
 #SBATCH --job-name=mmr
 #SBATCH --partition=a100

@@ -18,12 +18,14 @@ data:
   limit: null # e.g. 3 for a smoke test
 
 languages: [en, de, zh, uk, vi]
+pivot_languages:  # test languages for versions instructed in a pivot language (default: all languages)
+  zh: [vi]
 
-prompt_versions: # keys of PROMPT_VERSIONS in src/mmr/prompts.py (not TEXTS keys)
-  - v3_native_direct_boxed
-  - v2_native_cot_boxed
-  - v6_en_direct_boxed
-  - v7_en_cot_boxed
+prompt_versions: # keys of PROMPT_VERSIONS in src/mmr/prompts/__init__.py: <set>-<instruction>_<variant>
+  - v1-native_direct_boxed
+  - v1-native_cot_boxed
+  - v1-en_direct_boxed
+  - v1-en_cot_boxed
 
 metrics: [em, math_verify] # defined in src/mmr/scoring.py
 

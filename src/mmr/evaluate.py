@@ -6,12 +6,18 @@
         --set model.path=outputs/checkpoints/mt_vi-zh run_name=mt_vi-zh
 
 Outputs: outputs/eval/<run_name>/
-    config.yaml                              resolved config of this run
+    config.yaml                              resolved config (prompt_versions / languages: all done so far)
     summary.json                             accuracy per prompt version x language
     <prompt_version>/predictions_<lang>.jsonl
+
+Re-running into an existing run directory only adds the (prompt version, language) pairs that are not in
+its summary.json yet (e.g. a newly added prompt version); --set overwrite=true re-runs all listed pairs.
+Other results in summary.json are always kept. Versions with a pivot instruction language (en / zh) run
+on cfg["pivot_languages"][<instruction language>] if given, else on all languages.
 """
 
 import argparse
+import json
 import time
 from pathlib import Path
 
@@ -34,7 +40,6 @@ def main():
     set_seed(gen["seed"])
     out_dir = Path(cfg["output_dir"]) / cfg["run_name"]
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "config.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
 
     data = read_jsonl(cfg["data"]["test_file"])
     skipped = [ex["id"] for ex in data if ex.get("answer") is None]
@@ -48,31 +53,46 @@ def main():
     for v in cfg["prompt_versions"]:
         if v not in PROMPT_VERSIONS:
             raise SystemExit(f"Unknown prompt version {v!r}; choose from {list(PROMPT_VERSIONS)}")
+
+    summary_path = out_dir / "summary.json"
+    summary = json.loads(summary_path.read_text()) if summary_path.exists() else {}
+    pivot = cfg.get("pivot_languages") or {}
+    todo = [(v, l) for v in cfg["prompt_versions"] for l in cfg["languages"]
+            if l in pivot.get(PROMPT_VERSIONS[v].instruction_lang, cfg["languages"])
+            and (cfg.get("overwrite") or l not in summary.get(v, {}))]
+    if not todo:
+        print(f"Nothing to do: all prompt versions x languages are in {summary_path}")
+        return
+    done = sorted({v for v in summary} - set(cfg["prompt_versions"]))
+    if done:
+        print(f"Keeping earlier results in {summary_path}: {done}")
+    old_cfg = yaml.safe_load((out_dir / "config.yaml").read_text()) if summary else {}
+    for key in ("prompt_versions", "languages"):  # config.yaml lists everything this run directory contains
+        cfg[key] = list(dict.fromkeys(old_cfg.get(key, []) + cfg[key]))
+    (out_dir / "config.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
+
     backend = load_backend(cfg["backend"], cfg["model"]["path"], dtype=cfg["model"]["dtype"],
                            seed=gen["seed"], **cfg.get("backend_kwargs", {}))
 
-    summary = {}
-    for version_name in cfg["prompt_versions"]:
+    for version_name, lang in todo:
         version = PROMPT_VERSIONS[version_name]
         max_new_tokens = gen["max_new_tokens"]["cot" if version.cot else "direct"]
-        summary[version_name] = {}
-        for lang in cfg["languages"]:
-            prompts = [build_math_prompt(ex[lang], version, lang) for ex in data]
-            t0 = time.time()
-            completions = backend.generate(prompts, max_new_tokens, gen["temperature"], gen["top_p"],
-                                           stop=stop_strings(version, lang))
-            print(f"[{version_name} | {lang}] {len(prompts)} prompts in {time.time() - t0:.1f}s")
+        prompts = [build_math_prompt(ex[lang], version, lang) for ex in data]
+        t0 = time.time()
+        completions = backend.generate(prompts, max_new_tokens, gen["temperature"], gen["top_p"],
+                                       stop=stop_strings(version, lang))
+        print(f"[{version_name} | {lang}] {len(prompts)} prompts in {time.time() - t0:.1f}s")
 
-            records = []
-            for ex, prompt, comp in zip(data, prompts, completions):
-                pred = extract_answer(comp, version, lang)
-                records.append({"id": ex["id"], "gold": ex["answer"], "pred": pred,
-                                "correct": score(pred, ex["answer"], cfg["metrics"]),
-                                "completion": comp, "prompt": prompt})
-            write_jsonl(records, out_dir / version_name / f"predictions_{lang}.jsonl")
-            summary[version_name][lang] = accuracy(records, cfg["metrics"])
+        records = []
+        for ex, prompt, comp in zip(data, prompts, completions):
+            pred = extract_answer(comp, version, lang)
+            records.append({"id": ex["id"], "gold": ex["answer"], "pred": pred,
+                            "correct": score(pred, ex["answer"], cfg["metrics"]),
+                            "completion": comp, "prompt": prompt})
+        write_jsonl(records, out_dir / version_name / f"predictions_{lang}.jsonl")
+        summary.setdefault(version_name, {})[lang] = accuracy(records, cfg["metrics"])
+        write_json(summary, summary_path)  # after every pair, so a crashed job keeps what it finished
 
-    write_json(summary, out_dir / "summary.json")
     print_table(summary, cfg["languages"], cfg["metrics"])
     print(f"\nSaved to {out_dir}")
 
@@ -82,7 +102,8 @@ def print_table(summary: dict, langs: list[str], metrics: list[str]) -> None:
         print(f"\n== accuracy ({m}) ==")
         print(f"{'prompt version':<26}" + "".join(f"{l:>8}" for l in langs))
         for version_name, res in summary.items():
-            print(f"{version_name:<26}" + "".join(f"{res[l][f'acc_{m}']:>8.3f}" for l in langs))
+            print(f"{version_name:<26}" + "".join(f"{res[l][f'acc_{m}']:>8.3f}" if l in res else f"{'-':>8}"
+                                                  for l in langs))
 
 
 if __name__ == "__main__":
