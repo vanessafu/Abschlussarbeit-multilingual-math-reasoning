@@ -1,6 +1,7 @@
 """Collect summary.json files of several eval runs into one table.
 
     python -m mmr.results --runs_dir outputs/eval/baselines        # -> results.csv + results.md there
+    python -m mmr.results --runs_dir ... --metrics acc_math_verify  # results.md with this metric only
     # results.md also has the MCLM score: m-imo + mt-aime2024 + mt-math100 pooled per variant
     # in a notebook:  from mmr.results import load_results
 """
@@ -83,8 +84,8 @@ def best_table(df: pd.DataFrame, metric: str) -> pd.DataFrame:
 
 
 def write_per_test_file(f, df: pd.DataFrame, metrics: list[str]) -> None:
-    """One section per test file. Per metric: one table per model (rows: prompt versions) and one
-    per prompt version (rows: models); then the no-answer rate and the best setting per language."""
+    """One section per test file. Per metric: one table per model (rows: prompt versions);
+    then the no-answer rate and the best setting per language."""
     for test_file in sorted(df["test_file"].unique()):
         sub = df[df["test_file"] == test_file]
         f.write(f"## {test_file}\n\n")
@@ -93,8 +94,6 @@ def write_per_test_file(f, df: pd.DataFrame, metrics: list[str]) -> None:
             f.write(f"### {metric.removeprefix('acc_')}\n\n")
             for model, t in table.groupby("model", sort=True):
                 f.write(f"#### model: {model}\n\n" + _md(t.drop(columns="model")))
-            for version, t in table.groupby("prompt_version", sort=True):
-                f.write(f"#### prompt: {version}\n\n" + _md(t.drop(columns="prompt_version")))
         no_ans = accuracy_table(sub, "no_answer_rate").droplevel("test_file").reset_index()
         f.write("### no-answer rate\n\n" + _md(no_ans))
         for metric in metrics:
@@ -114,6 +113,7 @@ def write_best_overview(f, df: pd.DataFrame, metrics: list[str]) -> None:
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--runs_dir", default="outputs/eval/baselines")
+    p.add_argument("--metrics", nargs="+", help="acc_<metric> columns for results.md (default: all; the CSVs always have all)")
     args = p.parse_args()
 
     df = load_results(args.runs_dir)
@@ -129,6 +129,8 @@ def main():
         acc.to_csv(out / f"results_{metric}.csv")
         print(f"\n== {metric} ==\n" + acc.round(3).to_string())
     mclm = mclm_combined(df)
+    if args.metrics:
+        metrics = [m for m in metrics if m in args.metrics]
     with open(out / "results.md", "w", encoding="utf-8") as f:
         f.write("# Results per test file\n\n")
         write_per_test_file(f, df, metrics)

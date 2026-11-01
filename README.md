@@ -16,7 +16,11 @@ src/mmr/
   prompts/               # all prompt text + MT template (__init__.py: version registry, build_math_prompt)
     prompt_v1_base_zeroshot.py   # prompt set v1: zero-shot instructions
     prompt_v2_base_fewshot.py    # prompt set v2: two-shot instructions + examples
-    utils.py                     # shared: language names, answer labels, placeholder filling
+    prompt_v3_fewshot_free_lang.py               # v3: v2 without a solution language
+    prompt_v4_fewshot_instr_examples.py          # v4: v2 with examples + labels in the instruction language
+    prompt_v5_fewshot_en_solution.py             # v5: v2 with the solution in English, labels in the instruction language
+    prompt_v6_fewshot_instr_examples_free_lang.py  # v6: v4 without a solution language
+    utils.py                     # shared: labels, prompt layout, few-shot examples, instructions used by several sets
   scoring.py             # answer extraction + metrics (EM; register more in METRICS)
   inference.py           # vLLM / HF generation backends
   evaluate.py            # eval entry point
@@ -36,7 +40,8 @@ outputs/eval/<run_name>/ # config.yaml, summary.json, <prompt_version>/predictio
 Named `<set>-<instruction>_<variant>` (`src/mmr/prompts/`), e.g. `v1-native_cot_boxed`, `v2-en_direct`:
 
 * set: `v1` zero-shot ([docs/prompt-base-version1.md](docs/prompt-base-version1.md)), `v2` two-shot with the
-  solution in the problem language ([docs/prompt-v2-base-few-shot.md](docs/prompt-v2-base-few-shot.md))
+  solution in the problem language ([docs/prompt-v2-base-few-shot.md](docs/prompt-v2-base-few-shot.md)),
+  `v3`-`v6` ablations of v2, one doc each in [docs/](docs/) (language of examples / labels / CoT solution)
 * instruction: `native` (test language), `en` ("Solve the following Vietnamese math problem"), `zh` (Chinese
   pivot instruction, Vietnamese only)
 * variant: `direct`, `cot` (answer after `Final answer:`), `direct_boxed`, `cot_boxed`

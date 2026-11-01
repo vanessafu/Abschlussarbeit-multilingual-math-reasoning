@@ -250,11 +250,13 @@ def text_langs(text: str) -> tuple[str | None, dict, int]:
 def latex_problems(text: str) -> list[str]:
     """Structural LaTeX errors in a completion (independent of whether the math is right)."""
     t = re.sub(r"\\[{}$]", "", text)  # escaped braces / dollars
-    t = re.sub(r"\$(?=\d[\d,.]*(?![\d,.$]))", "", t)  # currency "$18 per day" (but not math "$18$")
     errs = []
     if t.count("{") != t.count("}"):
         errs.append("braces")
-    if (len(re.findall(r"(?<!\$)\$(?!\$)", t)) % 2) or (t.count("$$") % 2):
+    # inline $ per line; a line with an odd count is only an error if no "$<digit>" could be currency ("$18 per day")
+    odd_line = any(len(re.findall(r"(?<!\$)\$(?!\$)", line)) % 2 and not re.search(r"(?<!\$)\$\d", line)
+                   for line in t.split("\n"))
+    if odd_line or t.count("$$") % 2:
         errs.append("dollars")
     if t.count("\\(") != t.count("\\)") or t.count("\\[") != t.count("\\]"):
         errs.append("delimiters")

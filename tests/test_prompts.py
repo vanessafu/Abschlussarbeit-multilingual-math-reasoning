@@ -1,4 +1,4 @@
-from mmr.prompts import LABELS, PROMPT_VERSIONS, build_math_prompt, stop_strings
+from mmr.prompts import LABELS, PROMPT_VERSIONS, build_math_prompt, get_labels, stop_strings
 
 V = PROMPT_VERSIONS
 
@@ -48,11 +48,11 @@ def test_pivot_instruction():
 
 def test_few_shot():
     for name, v in V.items():
-        if v.prompt_set != "v2":
+        if v.prompt_set == "v1":
             continue
         for lang in LABELS:
             p = build_math_prompt("Q?", v, lang)
-            t = LABELS[lang]  # v2 labels follow the problem language
+            t = get_labels(v, lang)
             assert p.count(t["question"]) == 3 and p.endswith(f"Q?\n{t['solution'] if v.cot else t['answer']}"), (name, lang)
             assert ("\\boxed{26}" in p) == (v.answer_format == "boxed")
             assert (t["final"] in p) == v.cot  # CoT examples end with the final-answer label
@@ -61,3 +61,31 @@ def test_few_shot():
     assert "Write the whole solution in Vietnamese" in p and '"Đáp án cuối cùng:"' in p
     assert "\nĐáp án cuối cùng: 26\n" in p
     assert stop_strings(V["v2-en_cot"], "vi")[0] == "\nCâu hỏi:"
+
+
+def test_v2_ablations():
+    def p(v, lang="vi"):
+        return build_math_prompt("Q?", V[v], lang)
+    vi_shot, en_shot, zh_shot = "Tom có 3 thùng táo", "Tom has 3 boxes", "汤姆有 3 箱苹果"
+    # v3: v2 without the solution language
+    assert vi_shot in p("v3-en_cot") and "Câu hỏi: Q?" in p("v3-en_cot") and "Write the whole solution" not in p("v3-en_cot")
+    assert "用越南语" not in p("v3-zh_cot_boxed") and "LaTeX" in p("v3-zh_cot_boxed")
+    # v4: examples + labels in the instruction language, solution in the problem language
+    assert en_shot in p("v4-en_cot") and p("v4-en_cot").endswith("Question: Q?\nSolution:")
+    assert "Write the whole solution in Vietnamese" in p("v4-en_cot")
+    assert zh_shot in p("v4-zh_cot") and "整个解答过程请用越南语书写" in p("v4-zh_cot")
+    # v5: examples in the problem language, labels in the instruction language, solution in English
+    assert vi_shot in p("v5-en_cot") and "Question: Tom có" in p("v5-en_cot") and "Write the whole solution in English" in p("v5-en_cot")
+    assert "bằng tiếng Anh" in p("v5-native_cot") and "auf Englisch" in p("v5-native_cot_boxed", "de")
+    assert "用英语" in p("v5-zh_cot") and "问题：Tom có" in p("v5-zh_cot")
+    # v6: examples + labels in the instruction language, no solution language
+    assert en_shot in p("v6-en_cot_boxed") and "Write the whole solution" not in p("v6-en_cot_boxed")
+    assert zh_shot in p("v6-zh_cot") and "用越南语" not in p("v6-zh_cot")
+    # native instruction: instruction language = problem language
+    for lang in LABELS:
+        for var in ["cot", "cot_boxed", "direct"]:
+            assert p(f"v4-native_{var}", lang) == p(f"v2-native_{var}", lang)
+            assert p(f"v6-native_{var}", lang) == p(f"v3-native_{var}", lang)
+    # direct answers have no solution language: v3 = v2, v6 = v4
+    assert p("v3-en_direct_boxed") == p("v2-en_direct_boxed") and p("v6-zh_direct") == p("v4-zh_direct")
+    assert stop_strings(V["v5-en_cot"], "vi")[0] == "\nQuestion:" and stop_strings(V["v3-en_cot"], "vi")[0] == "\nCâu hỏi:"

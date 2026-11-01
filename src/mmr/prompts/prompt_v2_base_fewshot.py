@@ -11,126 +11,14 @@
 
 Examples, labels and the requested solution are in the problem language (also under an en / zh
 instruction). The instruction and the examples say where the answer goes: after the final-answer label
-(CoT) or the answer label (direct), inside \\boxed{} for the boxed versions.
+(CoT) or the answer label (direct), inside \\boxed{} for the boxed versions. Examples and instructions are
+shared with v3-v6 (utils.py: FEW_SHOT, DIRECT_FEWSHOT, COT_PROBLEM_LANG).
 """
 
-from mmr.prompts.utils import (LABELS, PromptVersion, fill_instruction, instruction_key, instruction_language, label,
-                               question_block)
+from mmr.prompts.utils import COT_PROBLEM_LANG, DIRECT_FEWSHOT, PromptVersion, assemble_prompt, merge_instructions
 
 # One full instruction per (cot, answer_format) combination: "<direct|cot>_<plain|boxed>".
-# {lang_name} / {answer} / {final}: see utils.fill_instruction.
-INSTRUCTIONS = {
-    "en": {
-        "direct_plain": 'Answer the following {lang}math problem. As in the examples, write only the final answer after '
-                        '"{answer}", without any explanation.',
-        "direct_boxed": "Answer the following {lang}math problem given in LaTeX format. As in the examples, write only the "
-                        'final answer in LaTeX, wrapped in \\boxed{}, after "{answer}", without any explanation.',
-        "cot_plain": "Solve the following {lang}math problem step by step. Write the whole solution in {lang_name}. "
-                     'As in the examples, end with the final answer after "{final}".',
-        "cot_boxed": "Solve the following {lang}math problem given in LaTeX format step by step. Write the whole solution "
-                     'in {lang_name}, using LaTeX for the math. As in the examples, end with "{final}" followed by the '
-                     "final answer in \\boxed{}.",
-    },
-    "de": {
-        "direct_plain": 'Beantworte die folgende Mathematikaufgabe. Schreibe wie in den Beispielen nur das Endergebnis nach '
-                        '"{answer}", ohne Erklärung.',
-        "direct_boxed": "Beantworte die folgende in LaTeX formulierte Mathematikaufgabe. Schreibe wie in den Beispielen nur "
-                        'das Endergebnis in LaTeX, eingeschlossen in \\boxed{}, nach "{answer}", ohne Erklärung.',
-        "cot_plain": "Löse die folgende Mathematikaufgabe Schritt für Schritt. Schreibe die gesamte Lösung auf Deutsch. "
-                     'Gib wie in den Beispielen am Ende das Endergebnis nach "{final}" an.',
-        "cot_boxed": "Löse die folgende in LaTeX formulierte Mathematikaufgabe Schritt für Schritt. Schreibe die gesamte "
-                     'Lösung auf Deutsch und verwende LaTeX für die Mathematik. Schreibe wie in den Beispielen am Ende "{final}" '
-                     "und danach das Endergebnis in \\boxed{}.",
-    },
-    "zh": {
-        "direct_plain": "回答下面的{lang}数学题。请像示例一样，只在“{answer}”之后写出最终答案，不要任何解释。",
-        "direct_boxed": "根据下面以 LaTeX 格式给出的{lang}数学题作答。请像示例一样，只在“{answer}”之后写出用 \\boxed{} 包裹的 "
-                        "LaTeX 格式最终答案，不要任何解释。",
-        "cot_plain": "请逐步解答下面的{lang}数学题，整个解答过程请用{lang_name}书写。请像示例一样，最后在“{final}”之后写出最终答案。",
-        "cot_boxed": "根据下面以 LaTeX 格式给出的{lang}数学题逐步推导求解，整个解答过程请用{lang_name}书写，数学部分使用 LaTeX。"
-                     "请像示例一样，最后写出“{final}”，并将最终答案包裹在 \\boxed{} 中。",
-    },
-    "uk": {
-        "direct_plain": "Дай відповідь на наступну математичну задачу. Як у прикладах, запиши лише остаточну відповідь після "
-                        '"{answer}" без жодних пояснень.',
-        "direct_boxed": "Дай відповідь на наступну математичну задачу, подану у форматі LaTeX. Як у прикладах, запиши лише "
-                        'остаточну відповідь у форматі LaTeX у \\boxed{} після "{answer}" без жодних пояснень.',
-        "cot_plain": "Розв'яжи наступну математичну задачу крок за кроком. Пиши весь розв'язок українською мовою. "
-                     'Як у прикладах, наприкінці запиши остаточну відповідь після "{final}".',
-        "cot_boxed": "Розв'яжи наступну математичну задачу, подану у форматі LaTeX, крок за кроком. Пиши весь розв'язок "
-                     "українською мовою, використовуючи LaTeX для математики. Як у прикладах, наприкінці напиши "
-                     '"{final}" і остаточну відповідь у \\boxed{}.',
-    },
-    "vi": {
-        "direct_plain": 'Hãy trả lời bài toán sau. Giống như trong các ví dụ, chỉ viết đáp án cuối cùng sau "{answer}", '
-                        "không giải thích.",
-        "direct_boxed": "Hãy trả lời bài toán sau, được cho dưới dạng LaTeX. Giống như trong các ví dụ, chỉ viết đáp án "
-                        'cuối cùng bằng LaTeX, đặt trong \\boxed{}, sau "{answer}", không giải thích.',
-        "cot_plain": "Hãy giải bài toán sau từng bước một. Viết toàn bộ lời giải bằng tiếng Việt. Giống như trong các "
-                     'ví dụ, cuối cùng hãy viết đáp án sau "{final}".',
-        "cot_boxed": "Hãy giải bài toán sau, được cho dưới dạng LaTeX, từng bước một. Viết toàn bộ lời giải bằng tiếng "
-                     'Việt, dùng LaTeX cho phần toán. Giống như trong các ví dụ, cuối cùng hãy viết "{final}" và đặt '
-                     "đáp án cuối cùng trong \\boxed{}.",
-    },
-}
-
-# Two solved examples per test language. Not taken from any test set. "answer" is the final answer as it is
-# written after the final-answer label (plain) or inside \boxed{} (boxed).
-FEW_SHOT = {
-    "en": [
-        {"question": "Tom has 3 boxes with 12 apples in each box. He gives 10 apples to his friends. "
-                     "How many apples does Tom have left?",
-         "solution": "The 3 boxes contain $3 \\cdot 12 = 36$ apples. After giving away 10 apples, Tom has "
-                     "$36 - 10 = 26$ apples left.",
-         "answer": "26"},
-        {"question": "Find all real numbers $x$ such that $x^2 - 5x + 6 = 0$.",
-         "solution": "We factor the left-hand side: $x^2 - 5x + 6 = (x - 2)(x - 3)$. A product is zero exactly when "
-                     "one of its factors is zero, so $x - 2 = 0$ or $x - 3 = 0$. Hence $x = 2$ or $x = 3$.",
-         "answer": "2, 3"},
-    ],
-    "de": [
-        {"question": "Tom hat 3 Kisten mit je 12 Äpfeln. Er gibt seinen Freunden 10 Äpfel. Wie viele Äpfel hat Tom noch?",
-         "solution": "Die 3 Kisten enthalten $3 \\cdot 12 = 36$ Äpfel. Nachdem er 10 Äpfel verschenkt hat, bleiben Tom "
-                     "$36 - 10 = 26$ Äpfel.",
-         "answer": "26"},
-        {"question": "Bestimme alle reellen Zahlen $x$ mit $x^2 - 5x + 6 = 0$.",
-         "solution": "Wir faktorisieren die linke Seite: $x^2 - 5x + 6 = (x - 2)(x - 3)$. Ein Produkt ist genau dann null, "
-                     "wenn einer der Faktoren null ist, also $x - 2 = 0$ oder $x - 3 = 0$. Somit ist $x = 2$ oder $x = 3$.",
-         "answer": "2, 3"},
-    ],
-    "zh": [
-        {"question": "汤姆有 3 箱苹果，每箱 12 个。他送给朋友 10 个苹果。汤姆还剩多少个苹果？",
-         "solution": "3 箱苹果共有 $3 \\cdot 12 = 36$ 个。送出 10 个后，汤姆还剩 $36 - 10 = 26$ 个苹果。",
-         "answer": "26"},
-        {"question": "求所有满足 $x^2 - 5x + 6 = 0$ 的实数 $x$。",
-         "solution": "将左边因式分解：$x^2 - 5x + 6 = (x - 2)(x - 3)$。乘积为零当且仅当其中一个因式为零，"
-                     "所以 $x - 2 = 0$ 或 $x - 3 = 0$。因此 $x = 2$ 或 $x = 3$。",
-         "answer": "2, 3"},
-    ],
-    "uk": [
-        {"question": "Том має 3 ящики, у кожному з яких по 12 яблук. Він дає друзям 10 яблук. "
-                     "Скільки яблук залишилося в Тома?",
-         "solution": "У 3 ящиках разом $3 \\cdot 12 = 36$ яблук. Після того як Том віддав 10 яблук, у нього залишилося "
-                     "$36 - 10 = 26$ яблук.",
-         "answer": "26"},
-        {"question": "Знайди всі дійсні числа $x$, для яких $x^2 - 5x + 6 = 0$.",
-         "solution": "Розкладемо ліву частину на множники: $x^2 - 5x + 6 = (x - 2)(x - 3)$. Добуток дорівнює нулю тоді й "
-                     "лише тоді, коли один із множників дорівнює нулю, тому $x - 2 = 0$ або $x - 3 = 0$. Отже, $x = 2$ "
-                     "або $x = 3$.",
-         "answer": "2, 3"},
-    ],
-    "vi": [
-        {"question": "Tom có 3 thùng táo, mỗi thùng có 12 quả. Tom cho bạn bè 10 quả táo. "
-                     "Hỏi Tom còn lại bao nhiêu quả táo?",
-         "solution": "3 thùng có tổng cộng $3 \\cdot 12 = 36$ quả táo. Sau khi cho đi 10 quả, Tom còn lại "
-                     "$36 - 10 = 26$ quả táo.",
-         "answer": "26"},
-        {"question": "Tìm tất cả các số thực $x$ thỏa mãn $x^2 - 5x + 6 = 0$.",
-         "solution": "Phân tích vế trái thành nhân tử: $x^2 - 5x + 6 = (x - 2)(x - 3)$. Một tích bằng 0 khi và chỉ khi "
-                     "một trong các thừa số bằng 0, nên $x - 2 = 0$ hoặc $x - 3 = 0$. Vậy $x = 2$ hoặc $x = 3$.",
-         "answer": "2, 3"},
-    ],
-}
+INSTRUCTIONS = merge_instructions(DIRECT_FEWSHOT, COT_PROBLEM_LANG)
 
 
 def label_language(version: PromptVersion, test_lang: str) -> str:
@@ -138,17 +26,10 @@ def label_language(version: PromptVersion, test_lang: str) -> str:
     return test_lang
 
 
-def example(ex: dict, version: PromptVersion, labels: dict) -> str:
-    """One solved example, in exactly the format the model should continue."""
-    ans = f"\\boxed{{{ex['answer']}}}" if version.answer_format == "boxed" else ex["answer"]
-    if not version.cot:
-        return f"{label(labels, 'question')}{ex['question']}\n{label(labels, 'answer')}{ans}"
-    return (f"{label(labels, 'question')}{ex['question']}\n{label(labels, 'solution')}{ex['solution']}\n"
-            f"{label(labels, 'final')}{ans}")
+def example_language(version: PromptVersion, test_lang: str) -> str:
+    return test_lang
 
 
 def build_prompt(question: str, version: PromptVersion, test_lang: str) -> str:
-    labels = LABELS[label_language(version, test_lang)]
-    text = INSTRUCTIONS[instruction_language(version, test_lang)][instruction_key(version)]
-    shots = "".join(example(ex, version, labels) + "\n\n" for ex in FEW_SHOT[test_lang])
-    return f"{fill_instruction(text, version, test_lang, labels)}\n\n{shots}{question_block(question, version, labels)}"
+    return assemble_prompt(question, version, test_lang, INSTRUCTIONS, label_language(version, test_lang),
+                           example_language(version, test_lang))

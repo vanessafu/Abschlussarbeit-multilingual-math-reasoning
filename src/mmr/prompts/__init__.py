@@ -4,19 +4,29 @@ A prompt version is named "<set>-<instruction>_<variant>", e.g. "v1-native_cot_b
 
     set               "v1" zero-shot (prompt_v1_base_zeroshot.py)
                       "v2" two-shot, reasoning in the problem language (prompt_v2_base_fewshot.py)
+                      "v3"-"v6" ablations of v2 (one module each), languages of examples / labels / CoT solution:
+                           v3 problem / problem / (not stated)          prompt_v3_fewshot_free_lang.py
+                           v4 instruction / instruction / problem       prompt_v4_fewshot_instr_examples.py
+                           v5 problem / instruction / English           prompt_v5_fewshot_en_solution.py
+                           v6 instruction / instruction / (not stated)  prompt_v6_fewshot_instr_examples_free_lang.py
     instruction_lang  "native" (the test language) | "en" | "zh" (pivot instruction for another language)
     cot               False = answer directly | True = step-by-step reasoning first
     answer_format     "plain" | "boxed" (final answer inside \\boxed{})
 
-Shared pieces (language names, answer labels, placeholder filling) are in utils.py. To add a prompt set,
-add a module with INSTRUCTIONS, label_language() and build_prompt() and register it in PROMPT_SETS.
+Shared pieces (language names, answer labels, placeholder filling, prompt layout, few-shot examples and the
+instructions several sets use) are in utils.py. To add a prompt set, add a module with INSTRUCTIONS,
+label_language() and build_prompt() (via utils.assemble_prompt) and register it in PROMPT_SETS.
 After changing a prompt, regenerate the docs: python scripts/write_prompt_docs.py
 """
 
-from mmr.prompts import prompt_v1_base_zeroshot, prompt_v2_base_fewshot
+from mmr.prompts import (prompt_v1_base_zeroshot, prompt_v2_base_fewshot, prompt_v3_fewshot_free_lang,
+                         prompt_v4_fewshot_instr_examples, prompt_v5_fewshot_en_solution,
+                         prompt_v6_fewshot_instr_examples_free_lang)
 from mmr.prompts.utils import LABELS, LANG_NAMES, LANG_NAMES_IN, PromptVersion, instruction_language
 
-PROMPT_SETS = {"v1": prompt_v1_base_zeroshot, "v2": prompt_v2_base_fewshot}
+PROMPT_SETS = {"v1": prompt_v1_base_zeroshot, "v2": prompt_v2_base_fewshot, "v3": prompt_v3_fewshot_free_lang,
+               "v4": prompt_v4_fewshot_instr_examples, "v5": prompt_v5_fewshot_en_solution,
+               "v6": prompt_v6_fewshot_instr_examples_free_lang}
 
 _VARIANTS = {  # variant name -> (cot, answer_format)
     "direct":       (False, "plain"),

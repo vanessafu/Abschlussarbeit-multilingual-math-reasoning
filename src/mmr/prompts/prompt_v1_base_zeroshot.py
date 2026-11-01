@@ -9,8 +9,7 @@ Labels are in the instruction language. Boxed versions say the problem is given 
 LaTeX answer in \\boxed{}. {lang} is only used by the pivot instructions (en / zh), see utils.fill_instruction.
 """
 
-from mmr.prompts.utils import (LABELS, PromptVersion, fill_instruction, instruction_key, instruction_language,
-                               question_block)
+from mmr.prompts.utils import PromptVersion, assemble_prompt, instruction_language
 
 # One full instruction per (cot, answer_format) combination: "<direct|cot>_<plain|boxed>".
 INSTRUCTIONS = {
@@ -62,6 +61,4 @@ def label_language(version: PromptVersion, test_lang: str) -> str:
 
 
 def build_prompt(question: str, version: PromptVersion, test_lang: str) -> str:
-    labels = LABELS[label_language(version, test_lang)]
-    text = INSTRUCTIONS[instruction_language(version, test_lang)][instruction_key(version)]
-    return f"{fill_instruction(text, version, test_lang, labels)}\n\n{question_block(question, version, labels)}"
+    return assemble_prompt(question, version, test_lang, INSTRUCTIONS, label_language(version, test_lang))

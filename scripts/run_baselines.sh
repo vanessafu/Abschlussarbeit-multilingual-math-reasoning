@@ -4,6 +4,8 @@
 #
 #   scripts/run_baselines.sh                    # prompt set v1 (zero-shot); only missing results are run
 #   PROMPT_SET=v2 scripts/run_baselines.sh      # prompt set v2 (two-shot, reasoning in the problem language)
+#   PROMPT_SET=v3 scripts/run_baselines.sh      # v3-v6: ablations of v2, math_latex test files + BenchMAX,
+#                                               # no native direct versions, math_verify only
 #   FORCE=1 scripts/run_baselines.sh            # re-run everything
 #   OUT_DIR=outputs/eval/smoke scripts/run_baselines.sh data.limit=3   # smoke test, kept apart so the
 #                                                                     # full run doesn't count it as done
@@ -21,9 +23,10 @@ OUT_DIR="${OUT_DIR:-outputs/eval/baselines/$PROMPT_SET}"
 # context: v1 prompts are <= ~1.0k tokens -> 3072 new tokens; v2 prompts (two examples) <= ~1.4k -> 2560.
 case "$PROMPT_SET" in
   v1) COT_TOKENS=3072 ;;
-  v2) COT_TOKENS=2560 ;;
-  *) echo "unknown PROMPT_SET=$PROMPT_SET (v1 | v2)"; exit 1 ;;
+  v2|v3|v4|v5|v6) COT_TOKENS=2560 ;;
+  *) echo "unknown PROMPT_SET=$PROMPT_SET (v1 | v2 | v3 | v4 | v5 | v6)"; exit 1 ;;
 esac
+METRICS="[em,math_verify]"
 
 # model id | max_model_len
 MODELS=(
@@ -50,6 +53,18 @@ SETTINGS=(
   "data/test/mt-math100/mt-math100.v1_fixed.jsonl|$ALL"
 )
 
+# v3-v6 (ablations of v2): one LaTeX variant per dataset, solution-language settings only, math_verify only.
+if [[ "$PROMPT_SET" =~ ^v[3-6]$ ]]; then
+  ABLATION="native_cot,native_cot_boxed,en_direct,en_cot,en_direct_boxed,en_cot_boxed,zh_direct,zh_cot,zh_direct_boxed,zh_cot_boxed"
+  SETTINGS=(
+    "data/test/benchmax-math/benchmax-math.fixed_with_uk.jsonl|$ABLATION"
+    "data/test/m-imo/m-imo.v3_math_latex.jsonl|$ABLATION"
+    "data/test/mt-aime2024/mt-aime2024.v3_math_latex.jsonl|$ABLATION"
+    "data/test/mt-math100/mt-math100.v3_math_latex.jsonl|$ABLATION"
+  )
+  METRICS="[math_verify]"
+fi
+
 FAILED=()
 for m in "${MODELS[@]}"; do
   IFS="|" read -r MODEL MAX_LEN <<< "$m"
@@ -68,13 +83,14 @@ for m in "${MODELS[@]}"; do
       "prompt_versions=$VERSIONS" \
       backend_kwargs.max_model_len="$MAX_LEN" \
       generation.max_new_tokens.cot="$COT_TOKENS" \
+      "metrics=$METRICS" \
       overwrite="${FORCE:+true}" \
       "$@" 2>&1 | tee -a "$OUT_DIR/$RUN_NAME/log.txt"
     [[ ${PIPESTATUS[0]} -eq 0 ]] || FAILED+=("$RUN_NAME")
   done
 done
 
-python -m mmr.results --runs_dir "$OUT_DIR"
+python -m mmr.results --runs_dir "$OUT_DIR" --metrics $(tr -d '[]' <<< "$METRICS" | sed 's/[^,]*/acc_&/g; s/,/ /g')
 if (( ${#FAILED[@]} )); then
   echo "FAILED runs: ${FAILED[*]} (see $OUT_DIR/<run>/log.txt)"
   exit 1

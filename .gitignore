@@ -16,8 +16,7 @@ data/test/benchmax-math/benchmax-math.jsonl
 !data/test/m-imo/*.md
 outputs/
 wandb/
-notebook/
+notebooks/
 notebooks/baseline_results.ipynb
-
-# notebooks with outputs stay local
-notebooks/baseline_results.ipynb
+docs/
+scripts/write_prompt_docs.py

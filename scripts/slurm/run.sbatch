@@ -6,12 +6,13 @@
 #   sbatch --time=02:00:00 --job-name=mt scripts/slurm/run.sbatch scripts/train_mt.sh configs/train_mt_vi-zh.yaml
 #sbatch --job-name=v1-add scripts/slurm/run.sbatch scripts/run_baselines.sh
 #sbatch --job-name=v2 scripts/slurm/run.sbatch env PROMPT_SET=v2 scripts/run_baselines.sh
+#for s in v3 v4 v5 v6; do sbatch --job-name=$s scripts/slurm/run.sbatch env PROMPT_SET=$s scripts/run_baselines.sh; done
 
 # 80 GB A100s only: add --constraint=a100_80. More GPUs: --gres=gpu:a100:N (16 CPU cores come with each GPU).
 #SBATCH --job-name=mmr
 #SBATCH --partition=a100
 #SBATCH --gres=gpu:a100:1
-#SBATCH --time=9:00:00
+#SBATCH --time=3:00:00
 #SBATCH --output=outputs/slurm/%x-%j.out
 #SBATCH --export=NONE
 
