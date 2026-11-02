@@ -7,7 +7,10 @@ assemble_prompt() below with its own instructions, label language and (few-shot 
 
 from dataclasses import dataclass
 
-LANG_NAMES = {"en": "English", "de": "German", "zh": "Chinese", "uk": "Ukrainian", "vi": "Vietnamese"}
+LANG_NAMES = {"en": "English", "de": "German", "zh": "Chinese", "uk": "Ukrainian", "vi": "Vietnamese",
+              "sw": "Swahili", "ha": "Hausa", "uzn": "Uzbek"}
+# Test languages of the MCLM / BenchMAX prompt sets (v1-v6); a set module may define its own LANGUAGES.
+BASE_LANGUAGES = ["en", "de", "zh", "uk", "vi"]
 # Language names inside an instruction written in a pivot language ("the following Vietnamese math problem").
 LANG_NAMES_IN = {
     "en": LANG_NAMES,
@@ -21,6 +24,10 @@ LABELS = {
     "zh": {"question": "问题：", "answer": "答案：", "solution": "解答：", "final": "最终答案："},
     "uk": {"question": "Питання:", "answer": "Відповідь:", "solution": "Розв'язання:", "final": "Остаточна відповідь:"},
     "vi": {"question": "Câu hỏi:", "answer": "Đáp án:", "solution": "Lời giải:", "final": "Đáp án cuối cùng:"},
+    # sw / ha / uzn (MGSM, v7): question and solution labels as in the MGSM exemplars
+    "sw": {"question": "Swali:", "answer": "Jibu:", "solution": "Jibu la Hatua kwa Hatua:", "final": "Jibu la mwisho:"},
+    "ha": {"question": "Tambaya:", "answer": "Amsa:", "solution": "Amsa mataki-mataki:", "final": "Amsa ta ƙarshe:"},
+    "uzn": {"question": "Savol:", "answer": "Javob:", "solution": "Bosqichma-bosqich javob:", "final": "Yakuniy javob:"},
 }
 
 
@@ -74,14 +81,16 @@ def example(ex: dict, version: PromptVersion, labels: dict) -> str:
 
 
 def assemble_prompt(question: str, version: PromptVersion, test_lang: str, instructions: dict, label_lang: str,
-                    example_lang: str | None = None) -> str:
+                    example_lang: str | None = None, examples: list[dict] | None = None) -> str:
     """{instruction}\\n\\n[{example 1}\\n\\n{example 2}\\n\\n]{question label} {problem}\\n{solution | answer label}
 
     instructions: the set's INSTRUCTIONS; label_lang: language of the labels; example_lang: language of the
-    FEW_SHOT examples, None for a zero-shot prompt."""
+    FEW_SHOT examples, None for a zero-shot prompt; examples: other examples instead of FEW_SHOT (v7)."""
     labels = LABELS[label_lang]
     text = instructions[instruction_language(version, test_lang)][instruction_key(version)]
-    shots = "" if example_lang is None else "".join(example(ex, version, labels) + "\n\n" for ex in FEW_SHOT[example_lang])
+    if examples is None:
+        examples = [] if example_lang is None else FEW_SHOT[example_lang]
+    shots = "".join(example(ex, version, labels) + "\n\n" for ex in examples)
     return f"{fill_instruction(text, version, test_lang, labels)}\n\n{shots}{question_block(question, version, labels)}"
 
 

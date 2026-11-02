@@ -6,6 +6,8 @@
 #   PROMPT_SET=v2 scripts/run_baselines.sh      # prompt set v2 (two-shot, reasoning in the problem language)
 #   PROMPT_SET=v3 scripts/run_baselines.sh      # v3-v6: ablations of v2, math_latex test files + BenchMAX,
 #                                               # no native direct versions, math_verify only
+#   PROMPT_SET=v7 scripts/run_baselines.sh      # MGSM en/de/sw/ha/uzn, 8-shot MGSM exemplars, Qwen3-1.7B/4B-Base,
+#                                               # native_direct_boxed / native_cot_boxed / en_cot_boxed, math_verify only
 #   FORCE=1 scripts/run_baselines.sh            # re-run everything
 #   OUT_DIR=outputs/eval/smoke scripts/run_baselines.sh data.limit=3   # smoke test, kept apart so the
 #                                                                     # full run doesn't count it as done
@@ -24,9 +26,11 @@ OUT_DIR="${OUT_DIR:-outputs/eval/baselines/$PROMPT_SET}"
 case "$PROMPT_SET" in
   v1) COT_TOKENS=3072 ;;
   v2|v3|v4|v5|v6) COT_TOKENS=2560 ;;
-  *) echo "unknown PROMPT_SET=$PROMPT_SET (v1 | v2 | v3 | v4 | v5 | v6)"; exit 1 ;;
+  v7) COT_TOKENS=2560 ;;  # MGSM 8-shot prompts <= ~1.6k tokens (ha)
+  *) echo "unknown PROMPT_SET=$PROMPT_SET (v1 | v2 | v3 | v4 | v5 | v6 | v7)"; exit 1 ;;
 esac
 METRICS="[em,math_verify]"
+EXTRA=()  # further --set overrides of a prompt set
 
 # model id | max_model_len
 MODELS=(
@@ -65,6 +69,18 @@ if [[ "$PROMPT_SET" =~ ^v[3-6]$ ]]; then
   METRICS="[math_verify]"
 fi
 
+# v7: parallel MGSM (en, de, sw, ha, uzn). The English-instructed version runs on de/sw/ha/uzn only (on en it is
+# the native prompt). Qwen3-4B-Base is a local copy (scripts/env.sh: MMR_MODEL_ROOT).
+if [[ "$PROMPT_SET" == v7 ]]; then
+  MODELS=(
+    "Qwen/Qwen3-1.7B-Base|8192"
+    "$MMR_MODEL_ROOT/Qwen3-4B-Base|8192"
+  )
+  SETTINGS=("data/test/mgsm/mgsm.jsonl|native_direct_boxed,native_cot_boxed,en_cot_boxed")
+  METRICS="[math_verify]"
+  EXTRA=("languages=[en,de,sw,ha,uzn]" "pivot_languages.en=[de,sw,ha,uzn]")
+fi
+
 FAILED=()
 for m in "${MODELS[@]}"; do
   IFS="|" read -r MODEL MAX_LEN <<< "$m"
@@ -85,6 +101,7 @@ for m in "${MODELS[@]}"; do
       generation.max_new_tokens.cot="$COT_TOKENS" \
       "metrics=$METRICS" \
       overwrite="${FORCE:+true}" \
+      "${EXTRA[@]}" \
       "$@" 2>&1 | tee -a "$OUT_DIR/$RUN_NAME/log.txt"
     [[ ${PIPESTATUS[0]} -eq 0 ]] || FAILED+=("$RUN_NAME")
   done

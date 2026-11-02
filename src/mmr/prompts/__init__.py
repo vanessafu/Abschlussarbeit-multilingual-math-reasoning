@@ -9,24 +9,28 @@ A prompt version is named "<set>-<instruction>_<variant>", e.g. "v1-native_cot_b
                            v4 instruction / instruction / problem       prompt_v4_fewshot_instr_examples.py
                            v5 problem / instruction / English           prompt_v5_fewshot_en_solution.py
                            v6 instruction / instruction / (not stated)  prompt_v6_fewshot_instr_examples_free_lang.py
+                      "v7" MGSM (en / de / sw / ha) 8-shot with the MGSM train exemplars; examples in the problem
+                           language, labels in the instruction language, no solution language
+                           (prompt_v7_mgsm_fewshot.py; instruction languages native | en only)
     instruction_lang  "native" (the test language) | "en" | "zh" (pivot instruction for another language)
     cot               False = answer directly | True = step-by-step reasoning first
     answer_format     "plain" | "boxed" (final answer inside \\boxed{})
 
 Shared pieces (language names, answer labels, placeholder filling, prompt layout, few-shot examples and the
 instructions several sets use) are in utils.py. To add a prompt set, add a module with INSTRUCTIONS,
-label_language() and build_prompt() (via utils.assemble_prompt) and register it in PROMPT_SETS.
+label_language() and build_prompt() (via utils.assemble_prompt) and register it in PROMPT_SETS; optionally
+LANGUAGES (test languages, default utils.BASE_LANGUAGES) and INSTRUCTION_LANGS (default native | en | zh).
 After changing a prompt, regenerate the docs: python scripts/write_prompt_docs.py
 """
 
 from mmr.prompts import (prompt_v1_base_zeroshot, prompt_v2_base_fewshot, prompt_v3_fewshot_free_lang,
                          prompt_v4_fewshot_instr_examples, prompt_v5_fewshot_en_solution,
-                         prompt_v6_fewshot_instr_examples_free_lang)
-from mmr.prompts.utils import LABELS, LANG_NAMES, LANG_NAMES_IN, PromptVersion, instruction_language
+                         prompt_v6_fewshot_instr_examples_free_lang, prompt_v7_mgsm_fewshot)
+from mmr.prompts.utils import BASE_LANGUAGES, LABELS, LANG_NAMES, LANG_NAMES_IN, PromptVersion, instruction_language
 
 PROMPT_SETS = {"v1": prompt_v1_base_zeroshot, "v2": prompt_v2_base_fewshot, "v3": prompt_v3_fewshot_free_lang,
                "v4": prompt_v4_fewshot_instr_examples, "v5": prompt_v5_fewshot_en_solution,
-               "v6": prompt_v6_fewshot_instr_examples_free_lang}
+               "v6": prompt_v6_fewshot_instr_examples_free_lang, "v7": prompt_v7_mgsm_fewshot}
 
 _VARIANTS = {  # variant name -> (cot, answer_format)
     "direct":       (False, "plain"),
@@ -36,8 +40,14 @@ _VARIANTS = {  # variant name -> (cot, answer_format)
 }
 PROMPT_VERSIONS = {
     f"{s}-{instr}_{name}": PromptVersion(instr, cot, fmt, s)
-    for s in PROMPT_SETS for instr in ("native", "en", "zh") for name, (cot, fmt) in _VARIANTS.items()
+    for s, module in PROMPT_SETS.items() for instr in getattr(module, "INSTRUCTION_LANGS", ("native", "en", "zh"))
+    for name, (cot, fmt) in _VARIANTS.items()
 }
+
+
+def languages(version: PromptVersion) -> list[str]:
+    """Test languages the prompt set of this version supports."""
+    return getattr(PROMPT_SETS[version.prompt_set], "LANGUAGES", BASE_LANGUAGES)
 
 
 def get_labels(version: PromptVersion, test_lang: str) -> dict:

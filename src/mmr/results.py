@@ -44,6 +44,8 @@ def mclm_combined(df: pd.DataFrame) -> pd.DataFrame:
     parts = df["test_file"].str.split(".", n=1)
     sub = df.assign(dataset=parts.str[0], variant=parts.str[1])
     sub = sub[sub["dataset"].isin(MCLM_PARTS) & sub["variant"].notna()]
+    if sub.empty:  # e.g. MGSM-only runs (v7)
+        return pd.DataFrame()
     rates = [c for c in df.columns if c.startswith("acc_")] + ["no_answer_rate"]
     keys = ["model", "variant", "prompt_version", "lang"]
     sub[rates] = sub[rates].mul(sub["n"], axis=0)  # rates -> counts

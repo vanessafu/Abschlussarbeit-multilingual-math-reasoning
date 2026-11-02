@@ -1,11 +1,12 @@
-from mmr.prompts import LABELS, PROMPT_VERSIONS, build_math_prompt, get_labels, stop_strings
+from mmr.prompts import PROMPT_VERSIONS, build_math_prompt, get_labels, languages, stop_strings
+from mmr.prompts.utils import BASE_LANGUAGES
 
 V = PROMPT_VERSIONS
 
 
 def test_all_versions_all_languages_build():
     for v in V.values():
-        for lang in LABELS:
+        for lang in languages(v):
             p = build_math_prompt("Q?", v, lang)
             assert "Q?" in p and "{lang}" not in p
 
@@ -27,7 +28,7 @@ def test_format_instructions():
 
 
 def test_boxed_versions_mention_latex():
-    for lang in LABELS:
+    for lang in BASE_LANGUAGES:
         for v in ["v1-native_cot_boxed", "v1-native_direct_boxed"]:
             assert "LaTeX" in build_math_prompt("Q?", V[v], lang)
         assert "LaTeX" not in build_math_prompt("Q?", V["v1-native_direct"], lang)
@@ -48,9 +49,9 @@ def test_pivot_instruction():
 
 def test_few_shot():
     for name, v in V.items():
-        if v.prompt_set == "v1":
+        if v.prompt_set in ("v1", "v7"):
             continue
-        for lang in LABELS:
+        for lang in languages(v):
             p = build_math_prompt("Q?", v, lang)
             t = get_labels(v, lang)
             assert p.count(t["question"]) == 3 and p.endswith(f"Q?\n{t['solution'] if v.cot else t['answer']}"), (name, lang)
@@ -82,10 +83,28 @@ def test_v2_ablations():
     assert en_shot in p("v6-en_cot_boxed") and "Write the whole solution" not in p("v6-en_cot_boxed")
     assert zh_shot in p("v6-zh_cot") and "用越南语" not in p("v6-zh_cot")
     # native instruction: instruction language = problem language
-    for lang in LABELS:
+    for lang in BASE_LANGUAGES:
         for var in ["cot", "cot_boxed", "direct"]:
             assert p(f"v4-native_{var}", lang) == p(f"v2-native_{var}", lang)
             assert p(f"v6-native_{var}", lang) == p(f"v3-native_{var}", lang)
     # direct answers have no solution language: v3 = v2, v6 = v4
     assert p("v3-en_direct_boxed") == p("v2-en_direct_boxed") and p("v6-zh_direct") == p("v4-zh_direct")
     assert stop_strings(V["v5-en_cot"], "vi")[0] == "\nQuestion:" and stop_strings(V["v3-en_cot"], "vi")[0] == "\nCâu hỏi:"
+
+
+def test_v7_mgsm():
+    for name, v in V.items():
+        if v.prompt_set != "v7":
+            continue
+        for lang in languages(v):
+            p = build_math_prompt("Q?", v, lang)
+            t = get_labels(v, lang)
+            # 8 MGSM exemplars + the problem; their own prefixes and closing sentences are gone
+            assert p.count(f"\n{t['question']}") == 9 and p.endswith(f"Q?\n{t['solution'] if v.cot else t['answer']}"), (name, lang)
+            assert ("\\boxed{11}" in p) == (v.answer_format == "boxed") and (t["final"] in p) == v.cot
+            assert "LaTeX" not in p and "The answer is" not in p and "Step-by-Step Answer" not in p
+    assert "Roger hat 5 Tennisbälle" in build_math_prompt("Q?", V["v7-en_cot_boxed"], "de")
+    assert build_math_prompt("Q?", V["v7-en_cot_boxed"], "ha").startswith("Solve the following Hausa math problem step by step.")
+    assert "\nTambaya: Q?\nAmsa mataki-mataki:" in build_math_prompt("Q?", V["v7-native_cot_boxed"], "ha")
+    assert build_math_prompt("Q?", V["v7-en_cot"], "en") == build_math_prompt("Q?", V["v7-native_cot"], "en")
+    assert "v7-zh_cot" not in V and stop_strings(V["v7-en_cot_boxed"], "sw")[0] == "\nQuestion:"
