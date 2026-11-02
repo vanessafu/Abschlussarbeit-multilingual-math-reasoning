@@ -6,12 +6,13 @@
 Requires data from scripts/download_flores.py.
 
 Usage:
-    python scripts/flores_coverage.py --split devtest --model Qwen/Qwen3-1.7B
+    python scripts/flores_coverage.py                      # Qwen3-1.7B-Base, 5-shot
+    python scripts/flores_coverage.py --limit 20           # smoke test
     python scripts/flores_coverage.py --parity-only        # tokenizer only, no GPU
+    python scripts/flores_coverage.py --rescore            # re-score saved outputs, no GPU
 """
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -21,10 +22,10 @@ from transformers import AutoTokenizer
 sys.path.insert(0, str(Path(__file__).parent))
 from download_flores import HIGH_RESOURCE, LANGS  # noqa: E402
 
-PROMPT = (
-    "Translate the following {lang} text into English. "
-    "Output only the English translation, nothing else.\n\n{text}"
-)
+# Base model: plain few-shot completion, no chat template. The first --shots devtest sentences
+# serve as demonstrations and are excluded from chrF++ scoring (same subset for every language).
+SHOT = "{lang}: {src}\nEnglish: {tgt}\n\n"
+QUERY = "{lang}: {src}\nEnglish:"
 
 
 def load_split(data_dir, split, lang):
@@ -38,33 +39,41 @@ def parity(tok, texts, en_texts):
     return n_x, n_en, n_x / n_en
 
 
-def translate(llm, tok, lang_name, texts, max_tokens):
+def translate(llm, lang_name, texts, shots, max_tokens):
     from vllm import SamplingParams
 
-    prompts = [
-        tok.apply_chat_template(
-            [{"role": "user", "content": PROMPT.format(lang=lang_name, text=t)}],
-            tokenize=False,
-            add_generation_prompt=True,
-            enable_thinking=False,  # Qwen3: no <think> block
-        )
-        for t in texts
-    ]
-    outs = llm.generate(prompts, SamplingParams(temperature=0.0, max_tokens=max_tokens))
-    hyps = [o.outputs[0].text for o in outs]
-    # strip any leftover (empty) think block
-    return [re.sub(r"<think>.*?</think>", "", h, flags=re.S).strip() for h in hyps]
+    prefix = "".join(SHOT.format(lang=lang_name, src=s, tgt=t) for s, t in shots)
+    prompts = [prefix + QUERY.format(lang=lang_name, src=t) for t in texts]
+    params = SamplingParams(temperature=0.0, max_tokens=max_tokens, stop=["\n"])
+    return [o.outputs[0].text.strip() for o in llm.generate(prompts, params)]
+
+
+def failure_rates(chrf, srcs, hyps, refs):
+    """Share of empty outputs, and of copies: outputs closer to the source than to the reference
+    (sentence chrF++). Copying is undefined when source == reference (English)."""
+    n = len(hyps)
+    empty = sum(not h for h in hyps) / n
+    if srcs == refs:
+        return round(empty, 4), None
+    copy = sum(
+        bool(h) and chrf.sentence_score(h, [s]).score > chrf.sentence_score(h, [r]).score
+        for s, h, r in zip(srcs, hyps, refs)
+    ) / n
+    return round(empty, 4), round(copy, 4)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default="Qwen/Qwen3-1.7B")
+    ap.add_argument("--model", default="Qwen/Qwen3-1.7B-Base")
     ap.add_argument("--split", default="devtest", choices=["dev", "devtest"])
     ap.add_argument("--data", default="data/flores_plus")
     ap.add_argument("--out", default="results/flores_coverage")
-    ap.add_argument("--langs", nargs="+", default=[l for l in LANGS if l != "eng_Latn"])
-    ap.add_argument("--max-tokens", type=int, default=512)
+    ap.add_argument("--langs", nargs="+", default=[l for l in LANGS])
+    ap.add_argument("--max-tokens", type=int, default=256)
+    ap.add_argument("--shots", type=int, default=5)
+    ap.add_argument("--limit", type=int, default=None, help="score only N sentences (smoke test)")
     ap.add_argument("--parity-only", action="store_true")
+    ap.add_argument("--rescore", action="store_true", help="score saved {lang}.jsonl outputs, no GPU")
     args = ap.parse_args()
 
     out_dir = Path(args.out) / args.model.replace("/", "__") / args.split
@@ -75,9 +84,9 @@ def main():
     chrf = CHRF(word_order=2)  # chrF++
 
     llm = None
-    if not args.parity_only:
+    if not (args.parity_only or args.rescore):
         from vllm import LLM
-        llm = LLM(model=args.model, dtype="bfloat16")
+        llm = LLM(model=args.model, dtype="bfloat16", seed=42)
 
     rows = []
     for lang in args.langs:
@@ -93,21 +102,37 @@ def main():
             "tokens_en": n_en,
             "parity": round(ratio, 4),
         }
-        if llm is not None:
-            hyps = translate(llm, tok, LANGS[lang], src, args.max_tokens)
-            row["chrf++"] = round(chrf.corpus_score(hyps, [en]).score, 2)
+        if args.rescore:
+            with (out_dir / f"{lang}.jsonl").open(encoding="utf-8") as f:
+                saved = [json.loads(line) for line in f]
+            test_src = [d["src"] for d in saved]
+            hyps = [d["hyp"] for d in saved]
+            refs = [d["prior_label"] for d in saved]
+        elif llm is not None:
+            k = args.shots
+            end = None if args.limit is None else k + args.limit
+            test_src, refs = src[k:end], en[k:end]
+            hyps = translate(llm, LANGS[lang], test_src, list(zip(src[:k], en[:k])), args.max_tokens)
             with (out_dir / f"{lang}.jsonl").open("w", encoding="utf-8") as f:
-                for s, h, r in zip(src, hyps, en):
-                    f.write(json.dumps({"src": s, "hyp": h, "ref": r}, ensure_ascii=False) + "\n")
+                for s, h, r in zip(test_src, hyps, refs):
+                    f.write(json.dumps({"src": s, "hyp": h, "prior_label": r}, ensure_ascii=False) + "\n")
+        if args.rescore or llm is not None:
+            row["chrf++"] = round(chrf.corpus_score(hyps, [refs]).score, 2)
+            row["n_scored"] = len(refs)
+            row["empty_rate"], row["copy_rate"] = failure_rates(chrf, test_src, hyps, refs)
         rows.append(row)
         print(row, flush=True)
 
     with (out_dir / "summary.json").open("w", encoding="utf-8") as f:
         json.dump(rows, f, ensure_ascii=False, indent=2)
 
-    print(f"\n{'lang':10s} {'res':5s} {'parity':>7s} {'chrF++':>7s}")
+    def pct(v):
+        return f"{100 * v:6.1f}%" if v is not None else f"{'-':>7s}"
+
+    print(f"\n{'lang':10s} {'res':5s} {'parity':>7s} {'chrF++':>7s} {'empty':>7s} {'copy':>7s}")
     for r in sorted(rows, key=lambda r: r.get("chrf++", -r["parity"]), reverse=True):
-        print(f"{r['lang']:10s} {r['resource']:5s} {r['parity']:7.2f} {r.get('chrf++', float('nan')):7.2f}")
+        print(f"{r['lang']:10s} {r['resource']:5s} {r['parity']:7.2f} {r.get('chrf++', float('nan')):7.2f}"
+              f" {pct(r.get('empty_rate'))} {pct(r.get('copy_rate'))}")
     print(f"\nsaved -> {out_dir}")
 
 

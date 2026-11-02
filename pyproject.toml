@@ -14,6 +14,7 @@ dependencies = [
     "pyarrow",
     "huggingface_hub",   # for scripts/prepare_mclm.py
     "math-verify[antlr4_13_2]",  # math_verify metric (symbolic answer equivalence)
+    "sacrebleu",         # chrF++ in scripts/flores_coverage.py
 ]
 
 [project.optional-dependencies]

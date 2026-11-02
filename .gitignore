@@ -5,15 +5,10 @@ __pycache__/
 .venv/
 .pytest_cache/
 
-# data & results stay out of git
-# data/**
-data/test/m-imo.jsonl
-data/test/mt-aime2024.jsonl
-data/test/mt-math100.jsonl
-data/test/benchmax-math/benchmax-math.jsonl
-!data/**/
-!data/README.md
-!data/test/m-imo/*.md
+# data & results stay out of git (incl. data/flores_plus)
+data/
+# per-sentence outputs contain FLORES+ text; summary.json stays
+results/flores_coverage/**/*.jsonl
 outputs/
 wandb/
 notebooks/

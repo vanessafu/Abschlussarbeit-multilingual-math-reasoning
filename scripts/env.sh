@@ -17,12 +17,14 @@ export UV_PROJECT_ENVIRONMENT="$MMR_VENV"
 export PIP_CACHE_DIR="$MMR_SW_ROOT/cache/pip"
 
 #model weights / datasets / compile caches on $WORK 
-export HF_HOME="$MMR_DATA_ROOT/cache/huggingface"   # hub + datasets + token
-export TORCH_HOME="$MMR_DATA_ROOT/cache/torch"
-export TRITON_CACHE_DIR="$MMR_DATA_ROOT/cache/triton"
-export VLLM_CACHE_ROOT="$MMR_DATA_ROOT/cache/vllm"
-export FLASHINFER_WORKSPACE_BASE="$MMR_DATA_ROOT/cache"   # JIT kernels -> $MMR_DATA_ROOT/cache/.cache/flashinfer
-export XDG_CACHE_HOME="$MMR_DATA_ROOT/cache/xdg"    # catch-all for libraries that use ~/.cache
+export HF_HOME="$MMR_DATA_ROOT/cache/huggingface"   # hub + datasets
+export HF_TOKEN_PATH="$HOME/.cache/huggingface/token"   # token (+ stored_tokens) in $HOME, not $WORK
+# small compile caches in $HOME: the group inode quota on $WORK (atuin) is exceeded, so no new files there
+export TORCH_HOME="$MMR_SW_ROOT/cache/torch"
+export TRITON_CACHE_DIR="$MMR_SW_ROOT/cache/triton"
+export VLLM_CACHE_ROOT="$MMR_SW_ROOT/cache/vllm"
+export FLASHINFER_WORKSPACE_BASE="$MMR_SW_ROOT/cache"   # JIT kernels -> $MMR_SW_ROOT/cache/.cache/flashinfer
+export XDG_CACHE_HOME="$MMR_SW_ROOT/cache/xdg"    # catch-all for libraries that use ~/.cache
 export WANDB_DIR="$MMR_DATA_ROOT/wandb"
 
 # Compute nodes have no direct internet access; downloads go through the NHR proxy.
@@ -31,7 +33,7 @@ if [[ -n "${SLURM_JOB_ID:-}" ]]; then
   export https_proxy=http://proxy.nhr.fau.de:80
 fi
 
-mkdir -p "$UV_CACHE_DIR" "$PIP_CACHE_DIR" "$HF_HOME" "$TORCH_HOME" "$TRITON_CACHE_DIR" \
+mkdir -p "$UV_CACHE_DIR" "$PIP_CACHE_DIR" "$HF_HOME" "$(dirname "$HF_TOKEN_PATH")" "$TORCH_HOME" "$TRITON_CACHE_DIR" \
          "$VLLM_CACHE_ROOT" "$XDG_CACHE_HOME" "$WANDB_DIR"
 
 if [[ -f "$MMR_VENV/bin/activate" ]]; then

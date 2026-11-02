@@ -3,11 +3,10 @@
 Token: set HF_TOKEN in the environment, otherwise huggingface_hub.login() prompts for it.
 
 Usage:
-    python scripts/download_flores.py --splits dev devtest --out data/flores_plus
+    python scripts/download_flores.py              # devtest only (default)
 """
 import argparse
 import json
-import os
 from pathlib import Path
 
 import huggingface_hub
@@ -38,13 +37,14 @@ LANGS = {**HIGH_RESOURCE, **LOW_RESOURCE}
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--splits", nargs="+", default=["dev", "devtest"])
+    ap.add_argument("--splits", nargs="+", default=["devtest"])
     ap.add_argument("--langs", nargs="+", default=list(LANGS))
     ap.add_argument("--out", default="data/flores_plus")
     args = ap.parse_args()
 
-    token = os.environ.get("HF_TOKEN")
-    huggingface_hub.login(token=token) if token else huggingface_hub.login()
+    # HF_TOKEN env var or a token saved by an earlier login; otherwise prompt for it
+    if huggingface_hub.get_token() is None:
+        huggingface_hub.login()
 
     for split in args.splits:
         out_dir = Path(args.out) / split
