@@ -12,26 +12,8 @@ from pathlib import Path
 import huggingface_hub
 from datasets import load_dataset
 
-LOW_RESOURCE = {
-    "heb_Hebr": "Hebrew",
-    "hin_Deva": "Hindi",
-    "hau_Latn": "Hausa",
-    "npi_Deva": "Nepali",
-    "sin_Sinh": "Sinhala",
-    "tel_Telu": "Telugu",
-    "khm_Khmr": "Khmer",
-    "lao_Laoo": "Lao",
-    "asm_Beng": "Assamese",
-    "guj_Gujr": "Gujarati",
-    "uzn_Latn": "Northern Uzbek",
-    "kat_Geor": "Georgian",
-    "swh_Latn": "Swahili",
-}
-HIGH_RESOURCE = {
-    "eng_Latn": "English",
-    "deu_Latn": "German",
-    "cmn_Hans": "Chinese",
-}
+from mmr.prompts import FLORES_HIGH_RESOURCE as HIGH_RESOURCE, FLORES_LOW_RESOURCE as LOW_RESOURCE
+
 LANGS = {**HIGH_RESOURCE, **LOW_RESOURCE}
 
 

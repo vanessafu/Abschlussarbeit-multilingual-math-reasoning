@@ -1,9 +1,13 @@
 """Download PolyMath (Qwen/PolyMath) as data/polymath/<level>/<lang>/data.jsonl.
 
+PluraMath (tum-nlp/PluraMath) extends PolyMath to more languages with the same
+levels and fields, so it goes into the same directory.
+
 Token: set HF_TOKEN in the environment, otherwise huggingface_hub.login() prompts for it.
 
 Usage:
     python scripts/download_polymath.py              # en, de, sw; low, medium (default)
+    python scripts/download_polymath.py --repo tum-nlp/PluraMath --langs hsb dsb uz
 """
 import argparse
 import json
@@ -16,6 +20,7 @@ from datasets import load_dataset
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--repo", default="Qwen/PolyMath")
     ap.add_argument("--levels", nargs="+", default=["low", "medium"])
     ap.add_argument("--langs", nargs="+", default=["en", "de", "sw"])
     ap.add_argument("--out", default="data/polymath")
@@ -29,7 +34,7 @@ def main():
     with tempfile.TemporaryDirectory() as cache_dir:
         for level in args.levels:
             for lang in args.langs:
-                ds = load_dataset("Qwen/PolyMath", lang, split=level, cache_dir=cache_dir)
+                ds = load_dataset(args.repo, lang, split=level, cache_dir=cache_dir)
                 out_dir = Path(args.out) / level / lang
                 out_dir.mkdir(parents=True, exist_ok=True)
                 path = out_dir / "data.jsonl"
