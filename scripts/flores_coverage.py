@@ -21,11 +21,11 @@ from transformers import AutoTokenizer
 
 sys.path.insert(0, str(Path(__file__).parent))
 from download_flores import HIGH_RESOURCE, LANGS  # noqa: E402
+from mmr.prompts import build_mt_fewshot_prompt  # noqa: E402
 
-# Base model: plain few-shot completion, no chat template. The first --shots devtest sentences
-# serve as demonstrations and are excluded from chrF++ scoring (same subset for every language).
-SHOT = "{lang}: {src}\nEnglish: {tgt}\n\n"
-QUERY = "{lang}: {src}\nEnglish:"
+# Base model: plain few-shot completion, no chat template ("Hausa: <src>\nEnglish: <tgt>\n\n" x shots). The first
+# --shots sentences of the split serve as demonstrations and are excluded from chrF++ scoring (same subset for
+# every language).
 
 
 def load_split(data_dir, split, lang):
@@ -39,13 +39,12 @@ def parity(tok, texts, en_texts):
     return n_x, n_en, n_x / n_en
 
 
-def translate(llm, lang_name, texts, shots, max_tokens):
+def translate(llm, lang_name, texts, shots, max_tokens, lora_request=None):
     from vllm import SamplingParams
 
-    prefix = "".join(SHOT.format(lang=lang_name, src=s, tgt=t) for s, t in shots)
-    prompts = [prefix + QUERY.format(lang=lang_name, src=t) for t in texts]
+    prompts = [build_mt_fewshot_prompt(t, shots, lang_name) for t in texts]
     params = SamplingParams(temperature=0.0, max_tokens=max_tokens, stop=["\n"])
-    return [o.outputs[0].text.strip() for o in llm.generate(prompts, params)]
+    return [o.outputs[0].text.strip() for o in llm.generate(prompts, params, lora_request=lora_request)]
 
 
 def failure_rates(chrf, srcs, hyps, refs):
@@ -65,6 +64,7 @@ def failure_rates(chrf, srcs, hyps, refs):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="Qwen/Qwen3-1.7B-Base")
+    ap.add_argument("--name", help="results subdirectory (default: --model with / -> __)")
     ap.add_argument("--split", default="devtest", choices=["dev", "devtest"])
     ap.add_argument("--data", default="data/flores_plus")
     ap.add_argument("--out", default="results/flores_coverage")
@@ -76,7 +76,7 @@ def main():
     ap.add_argument("--rescore", action="store_true", help="score saved {lang}.jsonl outputs, no GPU")
     args = ap.parse_args()
 
-    out_dir = Path(args.out) / args.model.replace("/", "__") / args.split
+    out_dir = Path(args.out) / (args.name or args.model.replace("/", "__")) / args.split
     out_dir.mkdir(parents=True, exist_ok=True)
 
     tok = AutoTokenizer.from_pretrained(args.model)

@@ -11,6 +11,7 @@
 # 80 GB A100s only: add --constraint=a100_80. More GPUs: --gres=gpu:a100:N (16 CPU cores come with each GPU).
 #SBATCH --job-name=mmr
 #SBATCH --partition=a100
+#SBATCH --constraint=a100_80
 #SBATCH --gres=gpu:a100:1
 #SBATCH --time=9:00:00
 #SBATCH --output=outputs/slurm/%x-%j.out

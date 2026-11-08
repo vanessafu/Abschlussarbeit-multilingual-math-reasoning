@@ -78,3 +78,37 @@ def build_mt_example(src: str, tgt: str, src_lang: str, tgt_lang: str) -> dict:
         "prompt": MT_TEMPLATE.format(src_name=src_name, tgt_name=tgt_name, src=src.strip()),
         "completion": " " + tgt.strip(),
     }
+
+
+# Few-shot MT for base models (no instruction), X -> English: the FLORES+ chrF++ eval (scripts/flores_coverage.py,
+# dev chrF++ for checkpoint selection) and LoRA training (mmr.train, shots: 5) use the same layout.
+# FLORES+ code -> language name in the MT prompts (also the languages scripts/download_flores.py fetches)
+FLORES_LOW_RESOURCE = {
+    "heb_Hebr": "Hebrew",
+    "hin_Deva": "Hindi",
+    "hau_Latn": "Hausa",
+    "npi_Deva": "Nepali",
+    "sin_Sinh": "Sinhala",
+    "tel_Telu": "Telugu",
+    "khm_Khmr": "Khmer",
+    "lao_Laoo": "Lao",
+    "asm_Beng": "Assamese",
+    "guj_Gujr": "Gujarati",
+    "uzn_Latn": "Northern Uzbek",
+    "kat_Geor": "Georgian",
+    "swh_Latn": "Swahili",
+}
+FLORES_HIGH_RESOURCE = {
+    "eng_Latn": "English",
+    "deu_Latn": "German",
+    "cmn_Hans": "Chinese",
+}
+FLORES_LANGS = {**FLORES_HIGH_RESOURCE, **FLORES_LOW_RESOURCE}
+MT_SHOT = "{src_name}: {src}\n{tgt_name}: {tgt}\n\n"
+MT_QUERY = "{src_name}: {src}\n{tgt_name}:"
+
+
+def build_mt_fewshot_prompt(src: str, shots: list[tuple[str, str]], src_name: str, tgt_name: str = "English") -> str:
+    """shots: (source, target) demonstrations. The model continues with " <translation>" and stops at "\n"."""
+    prefix = "".join(MT_SHOT.format(src_name=src_name, tgt_name=tgt_name, src=s, tgt=t) for s, t in shots)
+    return prefix + MT_QUERY.format(src_name=src_name, tgt_name=tgt_name, src=src)
