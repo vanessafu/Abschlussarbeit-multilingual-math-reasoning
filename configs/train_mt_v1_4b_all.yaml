@@ -1,0 +1,42 @@
+# MT LoRA v1 on Qwen3-4B-Base: as train_mt_v1_all.yaml (same data and hyperparameters). LoRA (attention + MLP) on every layer.
+# output_dir in $WORK (a merged model is 8 GB); evaluation in its own root, one base model per root. Run everything with
+#   sbatch --time=14:00:00 --job-name=mt-4b-all scripts/slurm/run.sbatch env MT_EVAL_ROOT=outputs/eval/mt_lora_4b scripts/run_mt_lora.sh configs/train_mt_v1_4b_all.yaml
+# Checkpoints every 200 steps -> chrF++ on dev v1 (FLORES+ dev, scripts/prepare_mt_dev.py) picks the best one;
+# FLORES+ devtest and MGSM only for that one, at the end.
+seed: 42
+output_dir: /home/atuin/b279bb/b279bb39/mmr/checkpoints/mt_v1_4b_all # checkpoint-*/ (adapters), dev_chrf.json, best merged model
+
+model:
+  path: /home/hpc/b279bb/b279bb39/mmr-models/Qwen3-4B-Base  # local copy (scripts/env.sh: MMR_MODEL_ROOT)
+
+dev: data/dev/MT/flores_v1              # {lang}.jsonl, for scripts/select_mt_checkpoint.py
+
+# Training set v1: 40k rows per language (data/train/MT/v1/README.md), {"src", "tgt", "origin"[, "doc"]}:
+#   download_nllb.py + prepare_mt_raw.py -> clean_mt.py -> build_mt_train.py
+data:
+  - {path: data/train/MT/v1/hau_Latn.jsonl, lang: hau_Latn, shots: 5, limit: null}
+  - {path: data/train/MT/v1/swh_Latn.jsonl, lang: swh_Latn, shots: 5, limit: null}
+  - {path: data/train/MT/v1/uzn_Latn.jsonl, lang: uzn_Latn, shots: 5, limit: null}
+
+lora:                               # peft.LoraConfig; embed_tokens / lm_head are not trained
+  r: 32
+  lora_alpha: 64
+  lora_dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+training:                           # passed straight to trl.SFTConfig
+  num_train_epochs: 1               # 3 x 40k rows / 64 per step -> ~1875 steps
+  per_device_train_batch_size: 8    # SMOL documents make some rows ~2k tokens
+  gradient_accumulation_steps: 8    # effective batch 64 (16 -> 128)
+  learning_rate: 2.0e-4             # LoRA
+  lr_scheduler_type: cosine
+  warmup_steps: 0.03                # float < 1 = ratio (transformers 5 dropped warmup_ratio)
+  bf16: true
+  model_init_kwargs: {dtype: bfloat16}
+  gradient_checkpointing: true
+  max_length: 2048                  # sentences <= ~800 tokens, SMOL documents up to ~3k; longer rows are dropped
+  logging_steps: 10
+  save_strategy: steps
+  save_steps: 200                   # one checkpoint per dev chrF++ evaluation
+  save_only_model: true             # adapters only (~140 MB at r=32), no optimizer state
+  report_to: none
