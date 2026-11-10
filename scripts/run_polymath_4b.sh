@@ -48,7 +48,7 @@ for MODEL in "${MODELS[@]}"; do
       "pivot_languages.en=[$PIVOT]" \
       backend_kwargs.max_model_len=8192 \
       generation.max_new_tokens.cot=$TOKENS \
-      "metrics=[math_verify]" 2>&1 | tee -a "$OUT_DIR/$NAME/log.txt"
+      "metrics=[math_verify,math_verify_robust]" 2>&1 | tee -a "$OUT_DIR/$NAME/log.txt"
   done
 done
 python scripts/polymath_results.py

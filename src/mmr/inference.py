@@ -6,11 +6,15 @@ class VLLMBackend:
         self.llm = LLM(model=model, dtype=dtype, seed=seed, **kwargs)
 
     def generate(self, prompts: list[str], max_new_tokens: int, temperature: float,
-                 top_p: float, stop: list[str]) -> list[str]:
+                 top_p: float, stop: list[str], skip_special_tokens: bool = True) -> tuple[list[str], list[bool]]:
+        """(completions, truncated): truncated = stopped by max_new_tokens. skip_special_tokens=False keeps the
+        gpt-oss harmony markers (<|channel|>final<|message|>), so the final answer can be told from the reasoning."""
         from vllm import SamplingParams
 
-        params = SamplingParams(max_tokens=max_new_tokens, temperature=temperature, top_p=top_p, stop=stop)
-        return [o.outputs[0].text for o in self.llm.generate(prompts, params)]
+        params = SamplingParams(max_tokens=max_new_tokens, temperature=temperature, top_p=top_p, stop=stop,
+                                skip_special_tokens=skip_special_tokens)
+        outs = [o.outputs[0] for o in self.llm.generate(prompts, params)]
+        return [o.text for o in outs], [o.finish_reason == "length" for o in outs]
 
 
 class HFBackend:
@@ -26,11 +30,11 @@ class HFBackend:
         self.batch_size = batch_size
 
     def generate(self, prompts: list[str], max_new_tokens: int, temperature: float,
-                 top_p: float, stop: list[str]) -> list[str]:
+                 top_p: float, stop: list[str], skip_special_tokens: bool = True) -> tuple[list[str], list[bool]]:
         import torch
         from tqdm import tqdm
 
-        outs = []
+        outs, truncated = [], []
         sample = temperature > 0
         for i in tqdm(range(0, len(prompts), self.batch_size), desc="generate"):
             batch = self.tok(prompts[i:i + self.batch_size], return_tensors="pt", padding=True).to(self.model.device)
@@ -38,11 +42,17 @@ class HFBackend:
                 gen = self.model.generate(
                     **batch, max_new_tokens=max_new_tokens, do_sample=sample,
                     temperature=temperature if sample else None, top_p=top_p if sample else None,
-                    stop_strings=stop, tokenizer=self.tok, pad_token_id=self.tok.pad_token_id)
-            texts = self.tok.batch_decode(gen[:, batch["input_ids"].shape[1]:], skip_special_tokens=True)
+                    stop_strings=stop or None, tokenizer=self.tok, pad_token_id=self.tok.pad_token_id)
+            new = gen[:, batch["input_ids"].shape[1]:]
+            texts = self.tok.batch_decode(new, skip_special_tokens=skip_special_tokens)
+            if not skip_special_tokens:  # padding / EOS markers
+                texts = [t.replace(self.tok.pad_token, "") for t in texts]
             # HF keeps the stop string in the output; cut it like vLLM does
             outs.extend(t[:min((t.find(s) for s in stop if s in t), default=len(t))] for t in texts)
-        return outs
+            n_new = (new != self.tok.pad_token_id).sum(dim=1)
+            truncated.extend(bool(n >= max_new_tokens) and not any(s in t for s in stop)
+                             for n, t in zip(n_new.tolist(), texts))
+        return outs, truncated
 
 
 def load_backend(name: str, model: str, **kwargs):

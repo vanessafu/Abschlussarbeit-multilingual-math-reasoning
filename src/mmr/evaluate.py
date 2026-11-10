@@ -4,6 +4,10 @@
     python -m mmr.evaluate --config configs/eval_baseline.yaml --set data.limit=3 backend=hf
     python -m mmr.evaluate --config configs/eval_baseline.yaml \
         --set model.path=outputs/checkpoints/mt_vi-zh run_name=mt_vi-zh
+    # instruct model: few-shot examples in the system turn, the problem in the user turn
+    # (mmr.prompts.build_math_chat_prompt), the model answers as the assistant; model.chat_user=task: the user turn
+    # states the task ("Solve ... Do not translate it ...") instead of only naming the problem language
+    python -m mmr.evaluate --config configs/eval_baseline.yaml --set model.chat_template=true ...
 
 Outputs: outputs/eval/<run_name>/
     config.yaml                              resolved config (prompt_versions / languages: all done so far)
@@ -24,8 +28,8 @@ from pathlib import Path
 import yaml
 
 from mmr.inference import load_backend
-from mmr.prompts import PROMPT_VERSIONS, build_math_prompt, stop_strings
-from mmr.scoring import accuracy, extract_answer, score
+from mmr.prompts import PROMPT_VERSIONS, build_math_chat_prompt, build_math_prompt, stop_strings
+from mmr.scoring import accuracy, extract_answer, extract_answer_robust, score, split_harmony
 from mmr.utils import load_config, read_jsonl, set_seed, write_json, write_jsonl
 
 
@@ -71,23 +75,42 @@ def main():
         cfg[key] = list(dict.fromkeys(old_cfg.get(key, []) + cfg[key]))
     (out_dir / "config.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
 
+    chat_tok = None
+    if cfg["model"].get("chat_template"):
+        from transformers import AutoTokenizer
+        chat_tok = AutoTokenizer.from_pretrained(cfg["model"]["path"])
     backend = load_backend(cfg["backend"], cfg["model"]["path"], dtype=cfg["model"]["dtype"],
                            seed=gen["seed"], **cfg.get("backend_kwargs", {}))
 
     for version_name, lang in todo:
         version = PROMPT_VERSIONS[version_name]
         max_new_tokens = gen["max_new_tokens"]["cot" if version.cot else "direct"]
-        prompts = [build_math_prompt(ex[lang], version, lang) for ex in data]
+        if chat_tok is None:
+            prompts = [build_math_prompt(ex[lang], version, lang) for ex in data]
+        else:
+            user = cfg["model"].get("chat_user", "plain")
+            kw = cfg["model"].get("chat_template_kwargs") or {}  # gpt-oss: reasoning_effort
+            prompts = [build_math_chat_prompt(ex[lang], version, lang, chat_tok, user, **kw) for ex in data]
         t0 = time.time()
-        completions = backend.generate(prompts, max_new_tokens, gen["temperature"], gen["top_p"],
-                                       stop=stop_strings(version, lang))
+        completions, truncated = backend.generate(prompts, max_new_tokens, gen["temperature"], gen["top_p"],
+                                                  stop=stop_strings(version, lang),
+                                                  skip_special_tokens=gen.get("skip_special_tokens", True))
         print(f"[{version_name} | {lang}] {len(prompts)} prompts in {time.time() - t0:.1f}s")
 
         records = []
-        for ex, prompt, comp in zip(data, prompts, completions):
-            pred = extract_answer(comp, version, lang)
+        for ex, prompt, comp, trunc in zip(data, prompts, completions, truncated):
+            # gpt-oss: strict = the final-channel answer only; robust falls back to the reasoning when the model
+            # ended without a final message (not when it was cut off). Other models: final = whole completion.
+            reasoning, final = split_harmony(comp)
+            pred = extract_answer(final or "", version, lang)
+            if final is None and trunc:
+                robust, source = None, "none"
+            else:
+                robust, source = extract_answer_robust(final if final is not None else reasoning, version, lang, trunc)
             records.append({"id": ex["id"], "gold": ex["answer"], "pred": pred,
-                            "correct": score(pred, ex["answer"], cfg["metrics"]),
+                            "pred_robust": robust, "pred_source": source, "truncated": trunc,
+                            "has_final": final is not None,
+                            "correct": score(pred, ex["answer"], cfg["metrics"], robust, lang),
                             "completion": comp, "prompt": prompt})
         write_jsonl(records, out_dir / version_name / f"predictions_{lang}.jsonl")
         summary.setdefault(version_name, {})[lang] = accuracy(records, cfg["metrics"])

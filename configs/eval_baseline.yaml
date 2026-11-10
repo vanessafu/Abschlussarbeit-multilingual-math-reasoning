@@ -27,7 +27,7 @@ prompt_versions: # keys of PROMPT_VERSIONS in src/mmr/prompts/__init__.py: <set>
   - v1-en_direct_boxed
   - v1-en_cot_boxed
 
-metrics: [em, math_verify] # defined in src/mmr/scoring.py
+metrics: [em, math_verify, math_verify_robust] # defined in src/mmr/scoring.py; <metric>_robust: see its docstring
 
 generation:
   temperature: 0.0 

@@ -8,7 +8,7 @@ assemble_prompt() below with its own instructions, label language and (few-shot 
 from dataclasses import dataclass
 
 LANG_NAMES = {"en": "English", "de": "German", "zh": "Chinese", "uk": "Ukrainian", "vi": "Vietnamese",
-              "sw": "Swahili", "ha": "Hausa", "uzn": "Uzbek"}
+              "sw": "Swahili", "ha": "Hausa", "uzn": "Uzbek", "hsb": "Upper Sorbian", "dsb": "Lower Sorbian"}
 # Test languages of the MCLM / BenchMAX prompt sets (v1-v6); a set module may define its own LANGUAGES.
 BASE_LANGUAGES = ["en", "de", "zh", "uk", "vi"]
 # Language names inside an instruction written in a pivot language ("the following Vietnamese math problem").

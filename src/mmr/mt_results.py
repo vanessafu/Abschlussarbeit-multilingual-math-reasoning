@@ -11,6 +11,8 @@ Step 0 = the base model, from baseline_dir.
     runs_dir/<exp>/results_long.csv
     runs_dir/results.md          best step of every model vs base model (paired 95% CI); no-answer rate per language
     runs_dir/results_long.csv    all runs, one row per (model, step, prompt version, language)
+--name results_robust --metric acc_math_verify_robust: the same tables as results_robust.md (the csv files are
+metric-independent and shared).
 
 Best step = highest accuracy averaged over all (prompt version, language) cells. It is picked on the MGSM test set
 itself, so the overview is optimistic for every model alike; the dev-chrF++ checkpoint is marked "final" per model.
@@ -59,10 +61,11 @@ def load_mt_runs(runs_dir: Path) -> tuple[pd.DataFrame, dict[str, Path]]:
     return df, ckpt_dirs
 
 
-def load_correct(run_dir: Path, version: str, lang: str) -> pd.Series:
-    """Per-question correctness (math_verify) of one run, indexed by question id."""
+def load_correct(run_dir: Path, version: str, lang: str, metric: str = "acc_math_verify") -> pd.Series:
+    """Per-question correctness (metric without "acc_") of one run, indexed by question id."""
     rows = [json.loads(line) for line in open(run_dir / version / f"predictions_{lang}.jsonl")]
-    return pd.Series({r["id"]: bool(r["correct"]["math_verify"]) for r in rows}, dtype=float)
+    key = metric.removeprefix("acc_")
+    return pd.Series({r["id"]: bool(r["correct"][key]) for r in rows}, dtype=float)
 
 
 def paired_delta(model: pd.Series, base: pd.Series) -> tuple[float, float, float]:
@@ -104,8 +107,8 @@ def delta_rows(exp_df: pd.DataFrame, base_df: pd.DataFrame, step: int, versions:
             base = base_df[(base_df["prompt_version"] == version) & (base_df["lang"] == lang)]
             if run.empty or base.empty:
                 continue
-            model_c = load_correct(Path(run["run_dir"].iloc[0]), version, lang)
-            base_c = load_correct(Path(base["run_dir"].iloc[0]), version, lang)
+            model_c = load_correct(Path(run["run_dir"].iloc[0]), version, lang, metric)
+            base_c = load_correct(Path(base["run_dir"].iloc[0]), version, lang, metric)
             delta, lo, hi = paired_delta(model_c, base_c)
             rows.append({"prompt_version": version, "lang": lang, "base": base[metric].iloc[0],
                          "model": run[metric].iloc[0], "delta_pp": 100 * delta, "ci_lo_pp": 100 * lo,
@@ -123,7 +126,7 @@ def delta_wide(rows: pd.DataFrame, langs: list[str]) -> pd.DataFrame:
 
 
 def write_model(out: Path, exp: str, exp_df: pd.DataFrame, base_df: pd.DataFrame, ckpt_dir: Path | None,
-                versions: list[str], langs: list[str], metric: str) -> None:
+                versions: list[str], langs: list[str], metric: str, name: str = "results") -> None:
     dev = {}
     if ckpt_dir is not None and (ckpt_dir / "dev_chrf.json").exists():
         dev = {int(k): v["mean"] for k, v in json.loads((ckpt_dir / "dev_chrf.json").read_text()).items()
@@ -134,8 +137,8 @@ def write_model(out: Path, exp: str, exp_df: pd.DataFrame, base_df: pd.DataFrame
 
     out.mkdir(parents=True, exist_ok=True)
     exp_df.drop(columns=["exp", "run_dir"]).sort_values(["step", *KEYS]).to_csv(out / "results_long.csv", index=False)
-    with open(out / "results.md", "w", encoding="utf-8") as f:
-        f.write(f"# {exp}\n\nStep 0 = base model (v7 baseline). Final (dev chrF++) checkpoint: step {final}. "
+    with open(out / f"{name}.md", "w", encoding="utf-8") as f:
+        f.write(f"# {exp} ({metric.removeprefix('acc_')})\n\nStep 0 = base model (v7 baseline). Final (dev chrF++) checkpoint: step {final}. "
                 f"Best MGSM step (mean over all prompt x language cells): step {best}.\n\n")
         f.write(f"## Best step {best} vs base model\n\nacc (delta in pp [paired 95% CI]), * = CI excludes 0\n\n")
         rows = pd.DataFrame(delta_rows(exp_df, base_df, best, versions, langs, metric))
@@ -151,14 +154,14 @@ def write_model(out: Path, exp: str, exp_df: pd.DataFrame, base_df: pd.DataFrame
 
 
 def write_overview(out: Path, df: pd.DataFrame, base_df: pd.DataFrame, versions: list[str], langs: list[str],
-                   metric: str) -> None:
+                   metric: str, name: str = "results") -> None:
     exps = sorted(df["exp"].unique())
     best = {exp: best_step(df[df["exp"] == exp], metric) for exp in exps}
     rows = pd.DataFrame([{"exp": exp, "step": best[exp], **r} for exp in exps
                          for r in delta_rows(df[df["exp"] == exp], base_df, best[exp], versions, langs, metric)])
     rows.to_csv(out / "results_best_vs_base.csv", index=False)
-    with open(out / "results.md", "w", encoding="utf-8") as f:
-        f.write("# MT LoRA vs base model (v7 baseline) on MGSM\n\n"
+    with open(out / f"{name}.md", "w", encoding="utf-8") as f:
+        f.write(f"# MT LoRA vs base model (v7 baseline) on MGSM ({metric.removeprefix('acc_')})\n\n"
                 "Per model: per-step tables in <model>/results.md.\n\n")
         f.write(f"## Best step per model vs base model ({metric.removeprefix('acc_')})\n\n"
                 "Best step = highest mean accuracy over all prompt x language cells (picked on MGSM itself). "
@@ -193,6 +196,7 @@ def main():
     p.add_argument("--runs_dir", default="outputs/eval/mt_lora")
     p.add_argument("--baseline_dir", default="outputs/eval/baselines/v7")
     p.add_argument("--metric", default="acc_math_verify")
+    p.add_argument("--name", default="results", help="basename of the .md tables")
     args = p.parse_args()
     runs_dir, base_dir = Path(args.runs_dir), Path(args.baseline_dir)
 
@@ -211,9 +215,9 @@ def main():
 
     df.drop(columns="run_dir").sort_values(["exp", "step", *KEYS]).to_csv(runs_dir / "results_long.csv", index=False)
     for exp, exp_df in df.groupby("exp"):
-        write_model(runs_dir / exp, exp, exp_df, base_df, ckpt_dirs.get(exp), versions, langs, args.metric)
-    write_overview(runs_dir, df, base_df, versions, langs, args.metric)
-    print(f"Saved results.md, results_long.csv, results_best_vs_base.csv to {runs_dir}, "
+        write_model(runs_dir / exp, exp, exp_df, base_df, ckpt_dirs.get(exp), versions, langs, args.metric, args.name)
+    write_overview(runs_dir, df, base_df, versions, langs, args.metric, args.name)
+    print(f"Saved {args.name}.md, results_long.csv, results_best_vs_base.csv to {runs_dir}, "
           f"<model>/results.md for {', '.join(sorted(df['exp'].unique()))}")
 
 

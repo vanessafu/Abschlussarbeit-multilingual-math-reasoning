@@ -19,7 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 vllm = ["vllm>=0.8.5"]
-train = ["trl>=0.17", "peft>=0.15", "accelerate>=1.6"]
+train = ["trl>=0.17", "peft>=0.15", "accelerate>=1.6", "fasttext-wheel"]  # fasttext: GlotLID in scripts/clean_mt.py
 dev = ["pytest"]
 analysis = ["scipy", "statsmodels", "matplotlib", "seaborn", "ipykernel"]  # notebooks/
 

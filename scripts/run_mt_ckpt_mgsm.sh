@@ -38,7 +38,7 @@ for STEP in "$@"; do
     "pivot_languages.en=[de,sw,ha,uzn]" \
     backend_kwargs.max_model_len=8192 \
     generation.max_new_tokens.cot=2560 \
-    "metrics=[math_verify]" 2>&1 | tee -a "$EVAL_DIR/${NAME}__mgsm/log.txt"
+    "metrics=[math_verify,math_verify_robust]" 2>&1 | tee -a "$EVAL_DIR/${NAME}__mgsm/log.txt"
   rm -rf "$MERGED"
 done
 python -m mmr.mt_results --runs_dir "$OUT_DIR" --baseline_dir outputs/eval/baselines/v7

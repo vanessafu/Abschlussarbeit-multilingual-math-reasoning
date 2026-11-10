@@ -7,8 +7,7 @@ __pycache__/
 
 # data & results stay out of git (incl. data/flores_plus)
 data/
-# per-sentence outputs contain FLORES+ text; summary.json stays
-results/flores_coverage/**/*.jsonl
+results/
 outputs/
 wandb/
 notebooks/
