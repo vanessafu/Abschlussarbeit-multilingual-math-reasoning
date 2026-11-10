@@ -6,7 +6,7 @@ one (mean over languages) is merged into the base model for the final devtest / 
     -> <output_dir>/dev_chrf/<step>/<lang>.jsonl     translations
     -> <output_dir>/<base>-<run>/                    best checkpoint merged (printed as "MERGED=<dir>")
 
-Same prompt and scoring as scripts/flores_coverage.py: 5-shot, the first 5 dev rows are the demonstrations and
+Same prompt (chat template if model.chat_template) and scoring as scripts/flores_coverage.py: 5-shot, the first 5 dev rows are the demonstrations and
 are not scored, greedy, stop at "\\n", corpus chrF++. Step 0 = the base model without adapter (reference only, not
 selectable). One vLLM engine; the adapters are swapped in as LoRA requests. Steps already in dev_chrf.json are
 skipped, so the script can be rerun after a crash.
@@ -52,6 +52,10 @@ if todo:
     llm = LLM(model=base, dtype="bfloat16", seed=42, enable_lora=True, max_lora_rank=rank, max_loras=1,
               max_model_len=4096)
     chrf = CHRF(word_order=2)
+    chat_tok = None
+    if cfg["model"].get("chat_template"):  # instruct model: same chat prompt as in training
+        from transformers import AutoTokenizer
+        chat_tok = AutoTokenizer.from_pretrained(base)
     dev = {lang: read_jsonl(Path(cfg["dev"]) / f"{lang}.jsonl") for lang in langs}
     for step, ckpt in todo:
         lora = LoRARequest(f"step{step}", step, str(ckpt)) if ckpt else None
@@ -59,7 +63,8 @@ if todo:
         for lang, rows in dev.items():
             shots = [(r["src"], r["tgt"]) for r in rows[:args.shots]]
             test = rows[args.shots:]
-            hyps = translate(llm, FLORES_LANGS[lang], [r["src"] for r in test], shots, args.max_tokens, lora)
+            hyps = translate(llm, FLORES_LANGS[lang], [r["src"] for r in test], shots, args.max_tokens, lora,
+                             chat_tok)
             refs = [r["tgt"] for r in test]
             scores[lang] = round(chrf.corpus_score(hyps, [refs]).score, 2)
             write_jsonl([{"id": r["id"], "src": r["src"], "hyp": h, "ref": r["tgt"]} for r, h in zip(test, hyps)],

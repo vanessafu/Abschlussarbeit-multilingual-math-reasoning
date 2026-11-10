@@ -21,9 +21,10 @@ from transformers import AutoTokenizer
 
 sys.path.insert(0, str(Path(__file__).parent))
 from download_flores import HIGH_RESOURCE, LANGS  # noqa: E402
-from mmr.prompts import build_mt_fewshot_prompt  # noqa: E402
+from mmr.prompts import build_mt_chat_prompt, build_mt_fewshot_prompt  # noqa: E402
 
-# Base model: plain few-shot completion, no chat template ("Hausa: <src>\nEnglish: <tgt>\n\n" x shots). The first
+# Base model: plain few-shot completion, no chat template ("Hausa: <src>\nEnglish: <tgt>\n\n" x shots); --chat (instruct
+# models): the same shots in one user turn after mmr.prompts.MT_CHAT_INSTRUCTION, the model answers as the assistant. The first
 # --shots sentences of the split serve as demonstrations and are excluded from chrF++ scoring (same subset for
 # every language).
 
@@ -39,10 +40,13 @@ def parity(tok, texts, en_texts):
     return n_x, n_en, n_x / n_en
 
 
-def translate(llm, lang_name, texts, shots, max_tokens, lora_request=None):
+def translate(llm, lang_name, texts, shots, max_tokens, lora_request=None, chat_tok=None):
     from vllm import SamplingParams
 
-    prompts = [build_mt_fewshot_prompt(t, shots, lang_name) for t in texts]
+    if chat_tok is None:
+        prompts = [build_mt_fewshot_prompt(t, shots, lang_name) for t in texts]
+    else:
+        prompts = [build_mt_chat_prompt(t, shots, lang_name, chat_tok) for t in texts]
     params = SamplingParams(temperature=0.0, max_tokens=max_tokens, stop=["\n"])
     return [o.outputs[0].text.strip() for o in llm.generate(prompts, params, lora_request=lora_request)]
 
@@ -74,6 +78,7 @@ def main():
     ap.add_argument("--limit", type=int, default=None, help="score only N sentences (smoke test)")
     ap.add_argument("--parity-only", action="store_true")
     ap.add_argument("--rescore", action="store_true", help="score saved {lang}.jsonl outputs, no GPU")
+    ap.add_argument("--chat", action="store_true", help="instruct model: chat template (see translate)")
     args = ap.parse_args()
 
     out_dir = Path(args.out) / (args.name or args.model.replace("/", "__")) / args.split
@@ -112,7 +117,8 @@ def main():
             k = args.shots
             end = None if args.limit is None else k + args.limit
             test_src, refs = src[k:end], en[k:end]
-            hyps = translate(llm, LANGS[lang], test_src, list(zip(src[:k], en[:k])), args.max_tokens)
+            hyps = translate(llm, LANGS[lang], test_src, list(zip(src[:k], en[:k])), args.max_tokens,
+                             chat_tok=tok if args.chat else None)
             with (out_dir / f"{lang}.jsonl").open("w", encoding="utf-8") as f:
                 for s, h, r in zip(test_src, hyps, refs):
                     f.write(json.dumps({"src": s, "hyp": h, "prior_label": r}, ensure_ascii=False) + "\n")

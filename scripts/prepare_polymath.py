@@ -2,9 +2,10 @@
 column per language (as data/test/mgsm/mgsm.jsonl):
 
     python scripts/prepare_polymath.py
-    -> data/test/polymath/{low,medium}.jsonl    {"id", "en", "de", "sw", "uzn"[, "ha"], "answer"}
+    -> data/test/polymath/{low,medium}.jsonl    {"id", "en", "de", "sw", "uzn", "hsb", "dsb"[, "ha"], "answer"}
 
 uzn = PluraMath "uz" (Latin script, direct translation; not the localized MGSM uzn).
+hsb / dsb = Upper / Lower Sorbian (data/polymath/<level>/{hsb,dsb}/data.jsonl, same ids and answers as en).
 ha: neither PolyMath nor PluraMath has Hausa. PolyMath-low = the first 125 MGSM problems (same en / de / sw text),
 so for low the Hausa question is taken from data/test/mgsm/mgsm.jsonl (AfriMGSM, fixed by scripts/fix_mgsm_ha.py),
 matched on the English question. Rows are aligned by position across languages (checked via the PolyMath ids).
@@ -16,7 +17,7 @@ from pathlib import Path
 
 from mmr.utils import read_jsonl, write_jsonl
 
-LANGS = {"en": "en", "de": "de", "sw": "sw", "uzn": "uz"}  # our code -> PolyMath / PluraMath code
+LANGS = {"en": "en", "de": "de", "sw": "sw", "uzn": "uz", "hsb": "hsb", "dsb": "dsb"}  # our code -> PolyMath / PluraMath code
 
 
 def norm(s: str) -> str:

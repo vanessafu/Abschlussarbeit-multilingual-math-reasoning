@@ -12,30 +12,62 @@ Data files: {"src", "tgt"} rows. Per file either
 Loss on the completion (translation) only. Rows longer than training.max_length are dropped, not truncated (the
 translation would be cut). With save_strategy "steps", the final step is saved as a checkpoint too, so
 scripts/select_mt_checkpoint.py can pick among all of them.
+    {path, src_col, tgt_col, src_name, tgt_name, format: zeroshot_chat}
+                                 zero-shot chat MT (mmr.prompts.mt_zeroshot_messages: system "You are a good
+                                 translator." + one user turn), .jsonl or .csv (columns src_col / tgt_col); the
+                                 completion is what the chat template writes for the assistant (gpt-oss: final
+                                 channel only, no analysis); model.chat_template_kwargs go to the template
 lora.layers_to_transform: a list of layer indices, or "outer_quarters" = the bottom and the top n // 4 layers
 (n = num_hidden_layers from the model config), the middle half gets no adapter (configs/train_mt_v1_outer.yaml),
 or "middle_half" = the complement, only the middle half (configs/train_mt_v1_middle.yaml).
+lora.target_parameters (peft >= 0.17): parameters that are not nn.Linear, e.g. the fused MoE experts of gpt-oss
+(mlp.experts.gate_up_proj / down_proj); restricted to the same layers as layers_to_transform.
+model.dequantize_mxfp4: gpt-oss ships MXFP4 experts; dequantized to bf16 for training (eager attention: sinks).
 """
 
 import argparse
+import csv
 import random
 from pathlib import Path
 
-from mmr.prompts import FLORES_LANGS, build_mt_example, build_mt_fewshot_prompt
+from mmr.prompts import (FLORES_LANGS, build_mt_chat_prompt, build_mt_example, build_mt_fewshot_prompt,
+                         chat_completion, mt_zeroshot_messages)
 from mmr.utils import load_config, read_jsonl, set_seed
 
 
-def mt_examples(d: dict, rng: random.Random) -> list[dict]:
+def read_rows(path: str) -> list[dict]:
+    if path.endswith(".csv"):
+        with open(path, newline="", encoding="utf-8") as f:
+            return list(csv.DictReader(f))
+    return read_jsonl(path)
+
+
+def mt_examples(d: dict, rng: random.Random, chat_tok=None, template_kwargs: dict | None = None) -> list[dict]:
+    """chat_tok: instruct model (model.chat_template) -> chat prompt, completion = the translation
+    (SFTTrainer appends the tokenizer's EOS, <|im_end|> for Qwen3 instruct)."""
+    if d.get("format") == "zeroshot_chat":
+        rows = [r for r in read_rows(d["path"]) if r[d["src_col"]].strip() and r[d["tgt_col"]].strip()][: d.get("limit")]
+        out = []
+        for r in rows:
+            msgs = mt_zeroshot_messages(r[d["src_col"]].strip(), d["src_name"], d["tgt_name"])
+            prompt, completion = chat_completion(msgs, r[d["tgt_col"]].strip(), chat_tok, **(template_kwargs or {}))
+            out.append({"prompt": prompt, "completion": completion})
+        return out
     rows = read_jsonl(d["path"])[: d.get("limit")]
     if not d.get("shots"):
         return [build_mt_example(r["src"], r["tgt"], d["src_lang"], d["tgt_lang"]) for r in rows]
     pool = [r for r in rows if not r.get("doc")]
     examples = []
     for r in rows:
-        shots = [s for s in rng.sample(pool, d["shots"] + 1) if s is not r][: d["shots"]]
-        examples.append({"prompt": build_mt_fewshot_prompt(r["src"].strip(), [(s["src"].strip(), s["tgt"].strip())
-                                                                              for s in shots], FLORES_LANGS[d["lang"]]),
-                         "completion": f" {r['tgt'].strip()}\n"})  # "\n" = the stop at inference
+        shots = [(s["src"].strip(), s["tgt"].strip())
+                 for s in [s for s in rng.sample(pool, d["shots"] + 1) if s is not r][: d["shots"]]]
+        name = FLORES_LANGS[d["lang"]]
+        if chat_tok is None:
+            examples.append({"prompt": build_mt_fewshot_prompt(r["src"].strip(), shots, name),
+                             "completion": f" {r['tgt'].strip()}\n"})  # "\n" = the stop at inference
+        else:
+            examples.append({"prompt": build_mt_chat_prompt(r["src"].strip(), shots, name, chat_tok),
+                             "completion": r["tgt"].strip()})
     return examples
 
 
@@ -57,15 +89,25 @@ def main():
         tok.pad_token = tok.eos_token
 
     rng = random.Random(cfg["seed"])
-    examples = [ex for d in cfg["data"] for ex in mt_examples(d, rng)]
+    chat_tok = tok if cfg["model"].get("chat_template") else None
+    kw = cfg["model"].get("chat_template_kwargs") or {}
+    examples = [ex for d in cfg["data"] for ex in mt_examples(d, rng, chat_tok, kw)]
     max_len = cfg["training"]["max_length"]
     lengths = tok([ex["prompt"] + ex["completion"] for ex in examples])["input_ids"]
     kept = [ex for ex, ids in zip(examples, lengths) if len(ids) < max_len]  # < : room for EOS
     print(f"{len(kept)} training rows ({len(examples) - len(kept)} longer than {max_len} tokens dropped)")
     train_ds = Dataset.from_list(kept).shuffle(seed=cfg["seed"])
 
+    model = cfg["model"]["path"]
+    if cfg["model"].get("dequantize_mxfp4"):
+        import torch
+        from transformers import AutoModelForCausalLM, Mxfp4Config
+
+        model = AutoModelForCausalLM.from_pretrained(model, dtype=torch.bfloat16, attn_implementation="eager",
+                                                     quantization_config=Mxfp4Config(dequantize=True),
+                                                     use_cache=False)
     trainer = SFTTrainer(
-        model=cfg["model"]["path"],
+        model=model,
         args=SFTConfig(output_dir=cfg["output_dir"], completion_only_loss=True,  # loss on translation only
                        seed=cfg["seed"], **cfg["training"]),
         train_dataset=train_ds,
@@ -73,6 +115,9 @@ def main():
         peft_config=LoraConfig(task_type="CAUSAL_LM", **lora_kwargs(cfg)) if cfg.get("lora") else None,
     )
     trainer.train()
+    import torch
+    if torch.cuda.is_available():
+        print(f"peak GPU memory: {torch.cuda.max_memory_allocated() / 2**30:.1f} GiB")
     last = Path(cfg["output_dir"]) / f"checkpoint-{trainer.state.global_step}"
     if cfg["training"].get("save_strategy") == "steps" and not last.exists():
         trainer.save_model(str(last))
@@ -82,6 +127,7 @@ def main():
 
 def lora_kwargs(cfg: dict) -> dict:
     lora = dict(cfg["lora"])
+    n_layers = None
     if lora.get("layers_to_transform") in ("outer_quarters", "middle_half"):
         from transformers import AutoConfig
 
@@ -94,18 +140,41 @@ def lora_kwargs(cfg: dict) -> dict:
             lora["layers_to_transform"] = list(range(k, n - k))
         frozen = sorted(set(range(n)) - set(lora["layers_to_transform"]))
         print(f"LoRA on layers {lora['layers_to_transform']} of {n}; layers {frozen} frozen")
+    if lora.get("target_parameters") and lora.get("layers_to_transform") is not None:
+        # layers_to_transform covers target_modules only: name the parameters of the chosen layers
+        lora["target_parameters"] = [f"layers.{i}.{p}" for i in lora["layers_to_transform"]
+                                     for p in lora["target_parameters"]]
     return lora
 
 
-def merge_lora(base: str, adapter_dir: str, out_dir: str) -> None:
-    """Base model + LoRA adapter -> one bf16 model in out_dir (evaluated by vLLM like any model)."""
+def load_base(base: str):
+    """bf16 model for training / merging / HF generation; gpt-oss (MXFP4 config) dequantized to bf16."""
     import torch
-    from peft import PeftModel
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoConfig, AutoModelForCausalLM
 
-    model = AutoModelForCausalLM.from_pretrained(base, dtype=torch.bfloat16)
-    model = PeftModel.from_pretrained(model, adapter_dir).merge_and_unload()
-    model.save_pretrained(out_dir)
+    kw = {}
+    q = getattr(AutoConfig.from_pretrained(base), "quantization_config", None)
+    if q and (q.get("quant_method") if isinstance(q, dict) else getattr(q, "quant_method", None)) == "mxfp4":
+        from transformers import Mxfp4Config
+        kw = {"quantization_config": Mxfp4Config(dequantize=True), "attn_implementation": "eager"}
+    return AutoModelForCausalLM.from_pretrained(base, dtype=torch.bfloat16, **kw)
+
+
+def merge_lora(base: str, adapter_dir: str, out_dir: str) -> None:
+    """Base model + LoRA adapter -> one bf16 model in out_dir (evaluated by vLLM like any model). gpt-oss: saved
+    unquantized (bf16 experts, no quantization_config)."""
+    from peft import PeftModel
+    from transformers import AutoTokenizer
+
+    model = PeftModel.from_pretrained(load_base(base), adapter_dir).merge_and_unload()
+    kw = {}
+    if hasattr(model.config, "quantization_config"):
+        del model.config.quantization_config
+    if model.config.model_type == "gpt_oss":
+        # transformers 5 would map the dequantized expert weights back to the MXFP4 checkpoint names
+        # (*_blocks / *_scales) on save, which collapses them into one bogus key: keep the bf16 names
+        kw["save_original_format"] = False
+    model.save_pretrained(out_dir, **kw)
     AutoTokenizer.from_pretrained(base).save_pretrained(out_dir)
 
 

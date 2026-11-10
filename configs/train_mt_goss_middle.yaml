@@ -1,0 +1,56 @@
+# MT LoRA on gpt-oss-20b, zero-shot chat MT (middle). LoRA only on the middle half of the layers (6-17 of 24): attention + MoE experts.
+# sw -> en, uz -> en (data/train/MT/v1, 40k rows each), hsb -> de (23k), dsb -> de (30k): 1 epoch, ~2090 steps.
+# Prompt: system "You are a good translator." + user "Translate the following <src> text into <tgt>. Reply with the
+# translation only.\n\n<text>" (mmr.prompts.mt_zeroshot_messages), gpt-oss chat template, reasoning effort low;
+# target = final channel only, no analysis ("<|channel|>final<|message|><translation><|return|>").
+#   sbatch --time=24:00:00 --job-name=goss-middle scripts/slurm/run.sbatch scripts/run_goss.sh configs/train_mt_goss_middle.yaml
+# Adapters every 200 steps (not merged); dev chrF++ per checkpoint = training-curve diagnostic only
+# (scripts/goss_dev_chrf.py); the final checkpoint is merged and evaluated on PolyMath low / medium.
+seed: 42
+output_dir: /home/atuin/b279bb/b279bb39/mmr/checkpoints/mt_goss_middle  # checkpoint-*/ (adapters), dev_chrf.json
+
+model:
+  path: /home/atuin/b279bb/b279bb39/mmr/models/gpt-oss-20b   # MXFP4 experts
+  dequantize_mxfp4: true      # bf16 for training (mmr.train)
+  chat_template: true
+  chat_template_kwargs: {reasoning_effort: low}
+
+data:
+  - {path: data/train/MT/v1/swh_Latn.jsonl, src_col: src, tgt_col: tgt, src_name: Swahili, tgt_name: English, format: zeroshot_chat}
+  - {path: data/train/MT/v1/uzn_Latn.jsonl, src_col: src, tgt_col: tgt, src_name: Uzbek, tgt_name: English, format: zeroshot_chat}
+  - {path: data/train/MT/sorbian/train_de-hsb_2026.csv, src_col: hsb, tgt_col: de, src_name: Upper Sorbian, tgt_name: German, format: zeroshot_chat}
+  - {path: data/train/MT/sorbian/train_de-dsb_2026.csv, src_col: dsb, tgt_col: de, src_name: Lower Sorbian, tgt_name: German, format: zeroshot_chat}
+
+# dev chrF++ (scripts/goss_dev_chrf.py): first 200 rows per language, same prompt as training
+dev:
+  n: 200
+  sets:
+    - {name: sw, path: data/dev/MT/flores_v1/swh_Latn.jsonl, src_col: src, tgt_col: tgt, src_name: Swahili, tgt_name: English}
+    - {name: uz, path: data/dev/MT/flores_v1/uzn_Latn.jsonl, src_col: src, tgt_col: tgt, src_name: Uzbek, tgt_name: English}
+    - {name: hsb, path: data/dev/MT/de-hsb_mt_dev.jsonl, src_col: hsb, tgt_col: de, src_name: Upper Sorbian, tgt_name: German}
+    - {name: dsb, path: data/dev/MT/de-dsb_mt_dev.jsonl, src_col: dsb, tgt_col: de, src_name: Lower Sorbian, tgt_name: German}
+
+lora:                               # peft.LoraConfig; embeddings, lm_head and the MoE router are not trained
+  r: 32
+  lora_alpha: 64
+  lora_dropout: 0.0                 # peft: no dropout on target_parameters
+  target_modules: [q_proj, k_proj, v_proj, o_proj]
+  target_parameters: [mlp.experts.gate_up_proj, mlp.experts.down_proj]
+  layers_to_transform: middle_half     # layers 6-17 of 24 (mmr.train.lora_kwargs)
+
+training:                           # passed straight to trl.SFTConfig
+  num_train_epochs: 1
+  per_device_train_batch_size: 4
+  gradient_accumulation_steps: 16   # effective batch 64
+  learning_rate: 2.0e-4
+  lr_scheduler_type: cosine
+  warmup_steps: 0.03
+  bf16: true
+  gradient_checkpointing: true
+  max_length: 2048
+  logging_steps: 10
+  save_strategy: steps
+  save_steps: 200
+  save_only_model: true             # adapters only
+  router_aux_loss_coef: 0.0        # no MoE load-balancing loss (the router is frozen; trl adds it by default)
+  report_to: none
