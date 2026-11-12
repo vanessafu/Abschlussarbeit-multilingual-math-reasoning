@@ -5,7 +5,8 @@
 
 Data files: {"src", "tgt"} rows. Per file either
     {path, src_lang, tgt_lang}   instruction template MT_TEMPLATE (zero-shot)
-    {path, lang, shots: 5}       few-shot X -> English as in the FLORES+ chrF++ eval (build_mt_fewshot_prompt;
+    {path, lang | src_name, shots: 5[, tgt_name, src_col, tgt_col, sample]}
+                                 few-shot X -> English (or tgt_name) as in the FLORES+ chrF++ eval (build_mt_fewshot_prompt;
                                  lang = FLORES+ code, e.g. hau_Latn); the demonstrations of each row are drawn at
                                  random from the sentence rows of the same file (not "doc" rows: SMOL documents
                                  are long paragraphs), never the row itself
@@ -17,6 +18,11 @@ scripts/select_mt_checkpoint.py can pick among all of them.
                                  translator." + one user turn), .jsonl or .csv (columns src_col / tgt_col); the
                                  completion is what the chat template writes for the assistant (gpt-oss: final
                                  channel only, no analysis); model.chat_template_kwargs go to the template
+                                 (Qwen3 hybrid: enable_thinking: false -> the empty <think></think> block is in the
+                                 prompt, so the loss covers only the translation, not the skipped reasoning)
+    {path, format: prompt_completion[, sample, limit]}
+                                 ready-made {"prompt", "completion"} rows, e.g. the self-distilled math replay
+                                 (scripts/generate_replay.py); sample: N = a random N rows (seed 0)
 lora.layers_to_transform: a list of layer indices, or "outer_quarters" = the bottom and the top n // 4 layers
 (n = num_hidden_layers from the model config), the middle half gets no adapter (configs/train_mt_v1_outer.yaml),
 or "middle_half" = the complement, only the middle half (configs/train_mt_v1_middle.yaml).
@@ -42,28 +48,46 @@ def read_rows(path: str) -> list[dict]:
     return read_jsonl(path)
 
 
+def mt_rows(d: dict) -> list[dict]:
+    """{"src", "tgt"[, "doc"]} rows of a few-shot data entry: .jsonl or .csv, columns src_col / tgt_col (default
+    src / tgt); sample: N = a random N rows (fixed seed 0; the v1 files are ordered by origin), then limit."""
+    sc, tc = d.get("src_col", "src"), d.get("tgt_col", "tgt")
+    rows = [{"src": r[sc], "tgt": r[tc], "doc": r.get("doc")} for r in read_rows(d["path"])
+            if r[sc].strip() and r[tc].strip()]
+    if d.get("sample") and len(rows) > d["sample"]:
+        rows = random.Random(0).sample(rows, d["sample"])
+    return rows[: d.get("limit")]
+
+
 def mt_examples(d: dict, rng: random.Random, chat_tok=None, template_kwargs: dict | None = None) -> list[dict]:
     """chat_tok: instruct model (model.chat_template) -> chat prompt, completion = the translation
     (SFTTrainer appends the tokenizer's EOS, <|im_end|> for Qwen3 instruct)."""
+    if d.get("format") == "prompt_completion":
+        rows = read_jsonl(d["path"])
+        if d.get("sample") and len(rows) > d["sample"]:
+            rows = random.Random(0).sample(rows, d["sample"])
+        return [{"prompt": r["prompt"], "completion": r["completion"]} for r in rows[: d.get("limit")]]
     if d.get("format") == "zeroshot_chat":
-        rows = [r for r in read_rows(d["path"]) if r[d["src_col"]].strip() and r[d["tgt_col"]].strip()][: d.get("limit")]
         out = []
-        for r in rows:
-            msgs = mt_zeroshot_messages(r[d["src_col"]].strip(), d["src_name"], d["tgt_name"])
-            prompt, completion = chat_completion(msgs, r[d["tgt_col"]].strip(), chat_tok, **(template_kwargs or {}))
+        for r in mt_rows(d):  # sample: N -> the same random N rows as the few-shot runs (v2) of the same file
+            msgs = mt_zeroshot_messages(r["src"].strip(), d["src_name"], d["tgt_name"])
+            prompt, completion = chat_completion(msgs, r["tgt"].strip(), chat_tok, **(template_kwargs or {}))
+            if completion.endswith(chat_tok.eos_token + "\n"):  # Qwen: "...<|im_end|>\n"; SFTTrainer would
+                completion = completion[:-1]                    # append a second <|im_end|> after the "\n"
             out.append({"prompt": prompt, "completion": completion})
         return out
-    rows = read_jsonl(d["path"])[: d.get("limit")]
     if not d.get("shots"):
+        rows = read_jsonl(d["path"])[: d.get("limit")]
         return [build_mt_example(r["src"], r["tgt"], d["src_lang"], d["tgt_lang"]) for r in rows]
+    rows = mt_rows(d)
     pool = [r for r in rows if not r.get("doc")]
     examples = []
+    name, tgt_name = d.get("src_name") or FLORES_LANGS[d["lang"]], d.get("tgt_name", "English")
     for r in rows:
         shots = [(s["src"].strip(), s["tgt"].strip())
                  for s in [s for s in rng.sample(pool, d["shots"] + 1) if s is not r][: d["shots"]]]
-        name = FLORES_LANGS[d["lang"]]
         if chat_tok is None:
-            examples.append({"prompt": build_mt_fewshot_prompt(r["src"].strip(), shots, name),
+            examples.append({"prompt": build_mt_fewshot_prompt(r["src"].strip(), shots, name, tgt_name),
                              "completion": f" {r['tgt'].strip()}\n"})  # "\n" = the stop at inference
         else:
             examples.append({"prompt": build_mt_chat_prompt(r["src"].strip(), shots, name, chat_tok),

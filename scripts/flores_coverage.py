@@ -40,13 +40,13 @@ def parity(tok, texts, en_texts):
     return n_x, n_en, n_x / n_en
 
 
-def translate(llm, lang_name, texts, shots, max_tokens, lora_request=None, chat_tok=None):
+def translate(llm, lang_name, texts, shots, max_tokens, lora_request=None, chat_tok=None, tgt_name="English"):
     from vllm import SamplingParams
 
     if chat_tok is None:
-        prompts = [build_mt_fewshot_prompt(t, shots, lang_name) for t in texts]
+        prompts = [build_mt_fewshot_prompt(t, shots, lang_name, tgt_name) for t in texts]
     else:
-        prompts = [build_mt_chat_prompt(t, shots, lang_name, chat_tok) for t in texts]
+        prompts = [build_mt_chat_prompt(t, shots, lang_name, chat_tok, tgt_name) for t in texts]
     params = SamplingParams(temperature=0.0, max_tokens=max_tokens, stop=["\n"])
     return [o.outputs[0].text.strip() for o in llm.generate(prompts, params, lora_request=lora_request)]
 

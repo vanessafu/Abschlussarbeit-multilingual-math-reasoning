@@ -10,6 +10,9 @@ Same prompt (chat template if model.chat_template) and scoring as scripts/flores
 are not scored, greedy, stop at "\\n", corpus chrF++. Step 0 = the base model without adapter (reference only, not
 selectable). One vLLM engine; the adapters are swapped in as LoRA requests. Steps already in dev_chrf.json are
 skipped, so the script can be rerun after a crash.
+Dev sets: cfg["dev"] = a directory with <FLORES code>.jsonl per training language (X -> English), or
+cfg["dev_sets"] = [{name, path, src_name, tgt_name[, src_col, tgt_col, n]}] (e.g. hsb -> de; n = rows used,
+including the 5 demonstrations).
 """
 
 import argparse
@@ -35,7 +38,7 @@ args = p.parse_args()
 
 cfg = yaml.safe_load(open(args.config))
 run, base = Path(cfg["output_dir"]), cfg["model"]["path"]
-langs = list(dict.fromkeys(d["lang"] for d in cfg["data"]))
+langs = list(dict.fromkeys(d.get("lang") for d in cfg["data"]))
 ckpts = sorted(run.glob("checkpoint-*"), key=lambda c: int(c.name.split("-")[1]))
 if not ckpts:
     raise SystemExit(f"No checkpoint-* in {run}")
@@ -56,15 +59,23 @@ if todo:
     if cfg["model"].get("chat_template"):  # instruct model: same chat prompt as in training
         from transformers import AutoTokenizer
         chat_tok = AutoTokenizer.from_pretrained(base)
-    dev = {lang: read_jsonl(Path(cfg["dev"]) / f"{lang}.jsonl") for lang in langs}
+    if cfg.get("dev_sets"):
+        dev = {}
+        for d in cfg["dev_sets"]:
+            sc, tc = d.get("src_col", "src"), d.get("tgt_col", "tgt")
+            rows = [{"id": r.get("id", r.get("sent_id", i)), "src": r[sc], "tgt": r[tc]}
+                    for i, r in enumerate(read_jsonl(d["path"]))][: d.get("n")]
+            dev[d["name"]] = (rows, d["src_name"], d.get("tgt_name", "English"))
+    else:
+        dev = {lang: (read_jsonl(Path(cfg["dev"]) / f"{lang}.jsonl"), FLORES_LANGS[lang], "English") for lang in langs}
     for step, ckpt in todo:
         lora = LoRARequest(f"step{step}", step, str(ckpt)) if ckpt else None
         scores = {}
-        for lang, rows in dev.items():
+        for lang, (rows, src_name, tgt_name) in dev.items():
             shots = [(r["src"], r["tgt"]) for r in rows[:args.shots]]
             test = rows[args.shots:]
-            hyps = translate(llm, FLORES_LANGS[lang], [r["src"] for r in test], shots, args.max_tokens, lora,
-                             chat_tok)
+            hyps = translate(llm, src_name, [r["src"] for r in test], shots, args.max_tokens, lora,
+                             chat_tok, tgt_name)
             refs = [r["tgt"] for r in test]
             scores[lang] = round(chrf.corpus_score(hyps, [refs]).score, 2)
             write_jsonl([{"id": r["id"], "src": r["src"], "hyp": h, "ref": r["tgt"]} for r, h in zip(test, hyps)],
@@ -79,6 +90,7 @@ best = max((s for s in steps if s > 0), key=lambda s: results[str(s)]["mean"])
 results["best"] = best
 res_path.write_text(json.dumps(results, indent=2))
 
+langs = [k for k in results[str(steps[0])] if k != "mean"]
 print(f"\n{'step':>6} " + " ".join(f"{l:>9}" for l in langs) + f" {'mean':>7}")
 for s in steps:
     r = results[str(s)]

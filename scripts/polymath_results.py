@@ -29,11 +29,19 @@ PRESETS["4bi"] = (Path("outputs/eval/polymath_4b_instruct"), "Qwen3-4B-Instruct-
     "Qwen3-4B-Instruct-2507-mt_v1_4bi_middle": "mt_v1_4bi_middle (step 1875, dev chrF++ = final)",
     "Qwen3-4B-Instruct-2507-mt_v1_4bi_outer": "mt_v1_4bi_outer (step 1800, dev chrF++)",
 })
+PRESETS["4b_v2"] = (Path("outputs/eval/polymath_4b_v2"), "Qwen3-4B-Base", "qwen4b-v2", {
+    "Qwen3-4B-Base": "base model",
+    "Qwen3-4B-Base-mt_v2_4b_all": "mt_v2_4b_all (dev chrF++ step)",
+    "Qwen3-4B-Base-mt_v2_4b_outer": "mt_v2_4b_outer (dev chrF++ step)",
+})
+# v2 (sw / uz -> en, hsb / dsb -> de): no Hausa, Upper / Lower Sorbian instead
+V2_LANGS = {"low": ["en", "de", "sw", "uzn", "hsb", "dsb"], "medium": ["en", "de", "sw", "uzn", "hsb", "dsb"]}
 ap = argparse.ArgumentParser()
 ap.add_argument("--preset", choices=list(PRESETS), default="4b")
 ap.add_argument("--metric", default="math_verify", choices=["math_verify", "math_verify_robust"])
 args = ap.parse_args()
 RUNS, BASE, PREFIX, MODELS = PRESETS[args.preset]
+SCRIPT = "scripts/run_mt_v2_4b.sh" if args.preset == "4b_v2" else f"scripts/run_polymath_{args.preset}.sh"
 SUFFIX = "" if args.metric == "math_verify" else "_robust"
 VERSIONS = ["v7-native_cot_boxed", "v7-en_cot_boxed"]
 LEVELS = {
@@ -78,12 +86,17 @@ def table(level: str, version: str, langs: list[str], value: str) -> str:
 
 
 for level, (path, langs, tokens, note) in LEVELS.items():
+    if args.preset == "4b_v2":
+        path, langs = f"results/{PREFIX}-{level}{SUFFIX}.md", V2_LANGS[level]
+        note = (f"Data: data/test/polymath/{level}.jsonl; hsb / dsb = PolyMath {level} in Upper / Lower Sorbian "
+                "(data/polymath/<level>/{hsb,dsb}); their v7 exemplars translated by hand from German "
+                "(data/test/mgsm/{hsb,dsb}.fewshot.jsonl). MT LoRA v2: sw / uz -> en, hsb / dsb -> de, 20k rows each.")
     md = [f"# {BASE} + MT LoRA on PolyMath-{level} (125 problems), {args.metric}\n",
           note + "\n",
           f"Prompts v7 (MGSM 8-shot, as the MGSM eval"
           + (", examples in the system turn, problem in the user turn" if args.preset == "4bi" else "")
           + f"), greedy, max {tokens} new tokens, {args.metric}. Runs: "
-          f"{RUNS}/<model>__polymath-{level} (scripts/run_polymath_{args.preset}.sh). Cells: acc (delta to base model in pp "
+          f"{RUNS}/<model>__polymath-{level} ({SCRIPT}). Cells: acc (delta to base model in pp "
           "[paired 95% CI]), * = CI excludes 0.\n"]
     for version in VERSIONS:
         md += [f"## {version}\n", table(level, version, langs, "acc")]

@@ -1,0 +1,49 @@
+# MT LoRA v2 on Qwen3-4B-Base (outer): as train_mt_v1_4b_outer.yaml (5-shot base-model MT prompt, same LoRA and
+# hyperparameters), but the languages of the PolyMath eval: sw -> en, uz -> en (20k random rows each of
+# data/train/MT/v1), hsb -> de (20k of 23k), dsb -> de (20k of 30k); no Hausa. 80k rows, 1 epoch, ~1250 steps.
+#   sbatch --time=12:00:00 --job-name=mt2-4b-outer scripts/slurm/run.sbatch scripts/run_mt_v2_4b.sh configs/train_mt_v2_4b_outer.yaml
+# Checkpoints every 200 steps -> dev chrF++ (first 500 rows per language, 5 of them the demonstrations) picks the best
+# one; PolyMath low / medium (v7, en de sw uzn hsb dsb) only for that one.
+seed: 42
+output_dir: /home/atuin/b279bb/b279bb39/mmr/checkpoints/mt_v2_4b_outer # checkpoint-*/ (adapters), dev_chrf.json, best merged model
+
+model:
+  path: /home/hpc/b279bb/b279bb39/mmr-models/Qwen3-4B-Base  # local copy (scripts/env.sh: MMR_MODEL_ROOT)
+
+dev_sets:                           # scripts/select_mt_checkpoint.py
+  - {name: sw, path: data/dev/MT/flores_v1/swh_Latn.jsonl, src_name: Swahili, tgt_name: English, n: 500}
+  - {name: uz, path: data/dev/MT/flores_v1/uzn_Latn.jsonl, src_name: Northern Uzbek, tgt_name: English, n: 500}
+  - {name: hsb, path: data/dev/MT/de-hsb_mt_dev.jsonl, src_col: hsb, tgt_col: de, src_name: Upper Sorbian, tgt_name: German, n: 500}
+  - {name: dsb, path: data/dev/MT/de-dsb_mt_dev.jsonl, src_col: dsb, tgt_col: de, src_name: Lower Sorbian, tgt_name: German, n: 500}
+
+# sw / uz: training set v1 (data/train/MT/v1/README.md), random 20k (mmr.train.mt_rows: the files are ordered by
+# origin); hsb / dsb: WMT 2026 LRLLM train (data/train/MT/sorbian, de,hsb / de,dsb CSV), random 20k
+data:
+  - {path: data/train/MT/v1/swh_Latn.jsonl, lang: swh_Latn, shots: 5, sample: 20000}
+  - {path: data/train/MT/v1/uzn_Latn.jsonl, lang: uzn_Latn, shots: 5, sample: 20000}
+  - {path: data/train/MT/sorbian/train_de-hsb_2026.csv, src_col: hsb, tgt_col: de, src_name: Upper Sorbian, tgt_name: German, shots: 5, sample: 20000}
+  - {path: data/train/MT/sorbian/train_de-dsb_2026.csv, src_col: dsb, tgt_col: de, src_name: Lower Sorbian, tgt_name: German, shots: 5, sample: 20000}
+
+lora:                               # peft.LoraConfig; embed_tokens / lm_head are not trained
+  r: 32
+  lora_alpha: 64
+  lora_dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+  layers_to_transform: outer_quarters  # bottom + top num_hidden_layers // 4 (mmr.train.lora_kwargs)
+
+training:                           # passed straight to trl.SFTConfig
+  num_train_epochs: 1               # 4 x 20k rows / 64 per step -> ~1250 steps
+  per_device_train_batch_size: 8    # SMOL documents make some rows ~2k tokens
+  gradient_accumulation_steps: 8    # effective batch 64 (16 -> 128)
+  learning_rate: 2.0e-4             # LoRA
+  lr_scheduler_type: cosine
+  warmup_steps: 0.03                # float < 1 = ratio (transformers 5 dropped warmup_ratio)
+  bf16: true
+  model_init_kwargs: {dtype: bfloat16}
+  gradient_checkpointing: true
+  max_length: 2048                  # sentences <= ~800 tokens, SMOL documents up to ~3k; longer rows are dropped
+  logging_steps: 10
+  save_strategy: steps
+  save_steps: 200                   # one checkpoint per dev chrF++ evaluation
+  save_only_model: true             # adapters only (~140 MB at r=32), no optimizer state
+  report_to: none

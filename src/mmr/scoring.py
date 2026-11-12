@@ -272,6 +272,17 @@ _FINAL_CH = "<|channel|>final<|message|>"
 _HARMONY_TOKENS = re.compile(r"<\|(start|end|return|call|message|channel|constrain|endoftext)\|>")
 
 
+def split_reasoning(completion: str, think: bool = False) -> tuple[str, str | None]:
+    """(reasoning, final) for reasoning models. Qwen3 thinking mode (think=True): reasoning = up to the first
+    </think>, final = after it, None if the model never closed the think block (cut off while thinking; the
+    opening <think> may be in the prompt, as for Qwen3-*-Thinking-2507). Otherwise gpt-oss harmony
+    (split_harmony)."""
+    if think:
+        head, sep, final = completion.partition("</think>")
+        return head.replace("<think>", "").strip(), (final.strip() if sep else None)
+    return split_harmony(completion)
+
+
 def split_harmony(completion: str) -> tuple[str, str | None]:
     """(reasoning, final): final = the text of the last final-channel message, None if the model wrote none
     (e.g. cut off while reasoning). A completion without harmony markers is (completion, completion)."""

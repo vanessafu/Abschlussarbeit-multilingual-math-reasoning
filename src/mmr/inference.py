@@ -6,12 +6,13 @@ class VLLMBackend:
         self.llm = LLM(model=model, dtype=dtype, seed=seed, **kwargs)
 
     def generate(self, prompts: list[str], max_new_tokens: int, temperature: float,
-                 top_p: float, stop: list[str], skip_special_tokens: bool = True) -> tuple[list[str], list[bool]]:
+                 top_p: float, stop: list[str], skip_special_tokens: bool = True,
+                 top_k: int = -1) -> tuple[list[str], list[bool]]:
         """(completions, truncated): truncated = stopped by max_new_tokens. skip_special_tokens=False keeps the
         gpt-oss harmony markers (<|channel|>final<|message|>), so the final answer can be told from the reasoning."""
         from vllm import SamplingParams
 
-        params = SamplingParams(max_tokens=max_new_tokens, temperature=temperature, top_p=top_p, stop=stop,
+        params = SamplingParams(max_tokens=max_new_tokens, temperature=temperature, top_p=top_p, top_k=top_k, stop=stop,
                                 skip_special_tokens=skip_special_tokens)
         outs = [o.outputs[0] for o in self.llm.generate(prompts, params)]
         return [o.text for o in outs], [o.finish_reason == "length" for o in outs]
@@ -30,7 +31,8 @@ class HFBackend:
         self.batch_size = batch_size
 
     def generate(self, prompts: list[str], max_new_tokens: int, temperature: float,
-                 top_p: float, stop: list[str], skip_special_tokens: bool = True) -> tuple[list[str], list[bool]]:
+                 top_p: float, stop: list[str], skip_special_tokens: bool = True,
+                 top_k: int = -1) -> tuple[list[str], list[bool]]:
         import torch
         from tqdm import tqdm
 
@@ -42,7 +44,7 @@ class HFBackend:
                 gen = self.model.generate(
                     **batch, max_new_tokens=max_new_tokens, do_sample=sample,
                     temperature=temperature if sample else None, top_p=top_p if sample else None,
-                    stop_strings=stop or None, tokenizer=self.tok, pad_token_id=self.tok.pad_token_id)
+                    top_k=(top_k if top_k > 0 else None) if sample else None, stop_strings=stop or None, tokenizer=self.tok, pad_token_id=self.tok.pad_token_id)
             new = gen[:, batch["input_ids"].shape[1]:]
             texts = self.tok.batch_decode(new, skip_special_tokens=skip_special_tokens)
             if not skip_special_tokens:  # padding / EOS markers

@@ -2,7 +2,8 @@
 
 Examples: the 8 MGSM train exemplars with their step-by-step solutions, always in the problem language
 (data/test/mgsm/<lang>.fewshot.jsonl, made by scripts/prepare_mgsm.py; Hausa fixed by scripts/fix_mgsm_ha.py;
-Uzbek (uzn) added as files, a localized translation: names and items adapted, e.g. Janet -> Gulnora).
+Uzbek (uzn) added as files, a localized translation: names and items adapted, e.g. Janet -> Gulnora; Upper / Lower
+Sorbian (hsb / dsb) added as files, translated by hand from the German exemplars, names kept, for PolyMath hsb / dsb).
 Their own "Question:" / "Step-by-Step Answer:" prefixes and closing "The answer is N." are replaced by the
 prompt's labels and the final-answer line. Labels in the instruction language (as v5 / v6). The CoT
 instructions do not state a solution language (as v3 / v6); no LaTeX mentions, MGSM is plain text.
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from mmr.prompts.utils import PromptVersion, assemble_prompt, instruction_language
 
-LANGUAGES = ["en", "de", "sw", "ha", "uzn"]
+LANGUAGES = ["en", "de", "sw", "ha", "uzn", "hsb", "dsb"]
 INSTRUCTION_LANGS = ("native", "en")
 FEW_SHOT_DIR = Path(__file__).resolve().parents[3] / "data" / "test" / "mgsm"
 
@@ -26,9 +27,11 @@ _PREFIXES = {
     "sw": ("Swali: ", "Jibu la Hatua kwa Hatua: "),
     "ha": ("Tambaya: ", "Amsa mataki-mataki: "),
     "uzn": ("Savol: ", "Bosqichma-bosqich javob: "),
+    "hsb": ("Prašenje: ", "Wotmołwa krok po kroku: "),
+    "dsb": ("Pšašanje: ", "Wótegrono kšac pó kšacu: "),
 }
 _CLOSINGS = {"en": ["The answer is"], "de": ["Die Antwort ist", "Die Antwort lautet"], "sw": ["Jibu ni"],
-             "ha": ["Amsar ita ce"], "uzn": ["Javob:"]}
+             "ha": ["Amsar ita ce"], "uzn": ["Javob:"], "hsb": ["Wotmołwa je"], "dsb": ["Wótegrono jo"]}
 
 INSTRUCTIONS = {
     "en": {
@@ -80,6 +83,26 @@ INSTRUCTIONS = {
                      '"{final}" dan keyin yozing.',
         "cot_boxed": 'Quyidagi matematik masalani bosqichma-bosqich yeching. Misollardagidek, oxirida "{final}" deb yozing '
                      'va yakuniy javobni \\boxed{} ichida bering.',
+    },
+    "hsb": {
+        "direct_plain": 'Wotmołw na slědowacy matematiski nadawk. Napisaj kaž w přikładach jenož kónčnu wotmołwu po '
+                        '"{answer}", bjez wujasnjenja.',
+        "direct_boxed": 'Wotmołw na slědowacy matematiski nadawk. Napisaj kaž w přikładach jenož kónčnu wotmołwu, w '
+                        '\\boxed{}, po "{answer}", bjez wujasnjenja.',
+        "cot_plain": 'Rozrisaj slědowacy matematiski nadawk krok po kroku. Podaj kaž w přikładach na kóncu kónčnu '
+                     'wotmołwu po "{final}".',
+        "cot_boxed": 'Rozrisaj slědowacy matematiski nadawk krok po kroku. Napisaj kaž w přikładach na kóncu "{final}" '
+                     'a potom kónčnu wotmołwu w \\boxed{}.',
+    },
+    "dsb": {
+        "direct_plain": 'Wótegroń na slědujucy matematiski nadawk. Napiš ako w pśikładach jano kóńcne wótegrono pó '
+                        '"{answer}", bźez wujasnjenja.',
+        "direct_boxed": 'Wótegroń na slědujucy matematiski nadawk. Napiš ako w pśikładach jano kóńcne wótegrono, w '
+                        '\\boxed{}, pó "{answer}", bźez wujasnjenja.',
+        "cot_plain": 'Rozwěž slědujucy matematiski nadawk kšac pó kšacu. Pódaj ako w pśikładach na kóńcu kóńcne '
+                     'wótegrono pó "{final}".',
+        "cot_boxed": 'Rozwěž slědujucy matematiski nadawk kšac pó kšacu. Napiš ako w pśikładach na kóńcu "{final}" a '
+                     'pótom kóńcne wótegrono w \\boxed{}.',
     },
 }
 

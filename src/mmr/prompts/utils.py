@@ -28,6 +28,9 @@ LABELS = {
     "sw": {"question": "Swali:", "answer": "Jibu:", "solution": "Jibu la Hatua kwa Hatua:", "final": "Jibu la mwisho:"},
     "ha": {"question": "Tambaya:", "answer": "Amsa:", "solution": "Amsa mataki-mataki:", "final": "Amsa ta ƙarshe:"},
     "uzn": {"question": "Savol:", "answer": "Javob:", "solution": "Bosqichma-bosqich javob:", "final": "Yakuniy javob:"},
+    # hsb / dsb (Upper / Lower Sorbian, v7): translated by hand, as their MGSM exemplars (data/test/mgsm/{hsb,dsb}.fewshot.jsonl)
+    "hsb": {"question": "Prašenje:", "answer": "Wotmołwa:", "solution": "Wotmołwa krok po kroku:", "final": "Kónčna wotmołwa:"},
+    "dsb": {"question": "Pšašanje:", "answer": "Wótegrono:", "solution": "Wótegrono kšac pó kšacu:", "final": "Kóńcne wótegrono:"},
 }
 
 

@@ -8,6 +8,9 @@
     # (mmr.prompts.build_math_chat_prompt), the model answers as the assistant; model.chat_user=task: the user turn
     # states the task ("Solve ... Do not translate it ...") instead of only naming the problem language
     python -m mmr.evaluate --config configs/eval_baseline.yaml --set model.chat_template=true ...
+    # Qwen3 thinking mode: model.think=true (strict = the answer after </think>; robust falls back to the
+    # reasoning only if the model closed nothing but was not cut off), chat_template_kwargs.enable_thinking=true
+    # for the hybrid models; sampling as recommended by Qwen: temperature 0.6, top_p 0.95, generation.top_k=20
 
 Outputs: outputs/eval/<run_name>/
     config.yaml                              resolved config (prompt_versions / languages: all done so far)
@@ -29,7 +32,7 @@ import yaml
 
 from mmr.inference import load_backend
 from mmr.prompts import PROMPT_VERSIONS, build_math_chat_prompt, build_math_prompt, stop_strings
-from mmr.scoring import accuracy, extract_answer, extract_answer_robust, score, split_harmony
+from mmr.scoring import accuracy, extract_answer, extract_answer_robust, score, split_reasoning
 from mmr.utils import load_config, read_jsonl, set_seed, write_json, write_jsonl
 
 
@@ -93,7 +96,7 @@ def main():
             prompts = [build_math_chat_prompt(ex[lang], version, lang, chat_tok, user, **kw) for ex in data]
         t0 = time.time()
         completions, truncated = backend.generate(prompts, max_new_tokens, gen["temperature"], gen["top_p"],
-                                                  stop=stop_strings(version, lang),
+                                                  stop=stop_strings(version, lang), top_k=gen.get("top_k", -1),
                                                   skip_special_tokens=gen.get("skip_special_tokens", True))
         print(f"[{version_name} | {lang}] {len(prompts)} prompts in {time.time() - t0:.1f}s")
 
@@ -101,7 +104,7 @@ def main():
         for ex, prompt, comp, trunc in zip(data, prompts, completions, truncated):
             # gpt-oss: strict = the final-channel answer only; robust falls back to the reasoning when the model
             # ended without a final message (not when it was cut off). Other models: final = whole completion.
-            reasoning, final = split_harmony(comp)
+            reasoning, final = split_reasoning(comp, cfg["model"].get("think", False))
             pred = extract_answer(final or "", version, lang)
             if final is None and trunc:
                 robust, source = None, "none"
