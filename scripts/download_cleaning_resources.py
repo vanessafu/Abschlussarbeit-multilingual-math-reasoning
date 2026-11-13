@@ -26,7 +26,7 @@ from datasets import load_dataset
 from huggingface_hub import hf_hub_download, snapshot_download
 
 out = Path("data/decontam")
-models = Path(os.environ.get("MMR_MODEL_ROOT", Path.home() / "mmr-models"))
+models = Path(os.environ.get("MMR_MODEL_ROOT", Path(os.environ.get("WORK", Path.home())) / "mmr" / "models"))
 lid = models / "glotlid" / "model.bin"
 if not lid.exists():
     lid.parent.mkdir(parents=True, exist_ok=True)

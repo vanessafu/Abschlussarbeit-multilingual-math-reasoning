@@ -24,7 +24,7 @@ from mmr.utils import read_jsonl, write_json, write_jsonl
 
 p = argparse.ArgumentParser()
 p.add_argument("dirs", nargs="+")
-p.add_argument("--tokenizer", default=str(Path(os.environ.get("MMR_MODEL_ROOT", Path.home() / "mmr-models"))
+p.add_argument("--tokenizer", default=str(Path(os.environ.get("MMR_MODEL_ROOT", Path(os.environ.get("WORK", Path.home())) / "mmr" / "models"))
                                           / "Qwen3-4B-Base"))
 p.add_argument("--dry-run", action="store_true", help="report changes, write nothing")
 args = p.parse_args()

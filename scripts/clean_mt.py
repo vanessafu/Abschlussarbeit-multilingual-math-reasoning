@@ -65,7 +65,7 @@ LID_LABELS = {"hau_Latn": {"hau_Latn"}, "swh_Latn": {"swh_Latn", "swc_Latn", "sw
               "eng_Latn": {"eng_Latn", "sco_Latn", "jam_Latn", "pcm_Latn", "wes_Latn"}}
 APOSTROPHES = "'ʻʼ‘’`´"
 HOOKS = "ɓɗƙƴƁƊƘƳ"
-MODELS = Path(os.environ.get("MMR_MODEL_ROOT", Path.home() / "mmr-models"))
+MODELS = Path(os.environ.get("MMR_MODEL_ROOT", Path(os.environ.get("WORK", Path.home())) / "mmr" / "models"))
 # LDNOOBW entries that are mostly harmless in this data (world domination, police escort, big black bird, ...)
 BADWORD_EXCEPTIONS = {"domination", "escort", "big black", "xx", "girl on", "eunuch", "bastinado", "snatch",
                       "beaver", "suck", "sucks"}

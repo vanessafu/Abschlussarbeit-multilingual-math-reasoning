@@ -8,7 +8,7 @@ seed: 42
 output_dir: /home/atuin/b279bb/b279bb39/mmr/checkpoints/mt_v1_4bi_middle # checkpoint-*/ (adapters), dev_chrf.json, best merged model
 
 model:
-  path: /home/hpc/b279bb/b279bb39/mmr-models/Qwen3-4B-Instruct-2507  # local copy (scripts/env.sh: MMR_MODEL_ROOT)
+  path: /home/atuin/b279bb/b279bb39/mmr/models/Qwen3-4B-Instruct-2507  # local copy (scripts/env.sh: MMR_MODEL_ROOT); deleted 2026-11-11, re-download to rerun
   chat_template: true   # chat template: MT training / dev / FLORES+ one user turn, MGSM few-shot in system + problem in user (mmr.prompts)
 
 dev: data/dev/MT/flores_v1              # {lang}.jsonl, for scripts/select_mt_checkpoint.py

@@ -9,8 +9,9 @@ module load cuda/13.0.2
 export MMR_SW_ROOT="${MMR_SW_ROOT:-$HOME/mmr-env}"
 export MMR_DATA_ROOT="${MMR_DATA_ROOT:-$WORK/mmr}"
 export MMR_VENV="$MMR_SW_ROOT/venv"
-# models downloaded with `hf download <id> --local-dir $MMR_MODEL_ROOT/<name>` (the HF cache on $WORK is full)
-export MMR_MODEL_ROOT="${MMR_MODEL_ROOT:-$HOME/mmr-models}"
+# models downloaded with `hf download <id> --local-dir $MMR_MODEL_ROOT/<name>`, on $WORK (few large files: the
+# group limit on $WORK is the inode count, not the size; $HOME has only ~105 GB). Moved from $HOME/mmr-models 2026-11-13.
+export MMR_MODEL_ROOT="${MMR_MODEL_ROOT:-$WORK/mmr/models}"
 
 # uv: cache on the same filesystem as the venv
 export UV_CACHE_DIR="$MMR_SW_ROOT/cache/uv"

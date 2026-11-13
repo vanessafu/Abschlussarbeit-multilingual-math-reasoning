@@ -28,7 +28,7 @@ VERSIONS = {"native": ("c1-native_cot_boxed", "v7-native_cot_boxed"), "en": ("c1
 LANGS = ["en", "de", "sw", "uzn", "hsb", "dsb"]
 GLOT = {"en": "eng_Latn", "de": "deu_Latn", "sw": "swh_Latn", "uzn": "uzn_Latn", "hsb": "hsb_Latn", "dsb": "dsb_Latn"}
 METRIC = "acc_math_verify_robust"
-lid = fasttext.load_model(str(Path(os.environ.get("MMR_MODEL_ROOT", Path.home() / "mmr-models")) / "glotlid/model.bin"))
+lid = fasttext.load_model(str(Path(os.environ.get("MMR_MODEL_ROOT", Path(os.environ.get("WORK", Path.home())) / "mmr" / "models")) / "glotlid/model.bin"))
 
 
 def run(m: str) -> Path:

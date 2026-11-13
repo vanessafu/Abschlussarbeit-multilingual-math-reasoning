@@ -8,7 +8,7 @@ seed: 42
 output_dir: /home/atuin/b279bb/b279bb39/mmr/checkpoints/mt_v2_4b_all # checkpoint-*/ (adapters), dev_chrf.json, best merged model
 
 model:
-  path: /home/hpc/b279bb/b279bb39/mmr-models/Qwen3-4B-Base  # local copy (scripts/env.sh: MMR_MODEL_ROOT)
+  path: /home/atuin/b279bb/b279bb39/mmr/models/Qwen3-4B-Base  # local copy (scripts/env.sh: MMR_MODEL_ROOT)
 
 dev_sets:                           # scripts/select_mt_checkpoint.py
   - {name: sw, path: data/dev/MT/flores_v1/swh_Latn.jsonl, src_name: Swahili, tgt_name: English, n: 500}
