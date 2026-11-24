@@ -23,7 +23,8 @@ scripts/select_mt_checkpoint.py can pick among all of them.
     {path, format: prompt_completion[, sample, limit]}
                                  ready-made {"prompt", "completion"} rows, e.g. the self-distilled math replay
                                  (scripts/generate_replay.py); sample: N = a random N rows (seed 0)
-lora.layers_to_transform: a list of layer indices, or "outer_quarters" = the bottom and the top n // 4 layers
+lora.layers_to_transform: a list of layer indices, {bottom: B, top: T} = the first B and the last T layers (layer
+ablation, configs/ablation/), or "outer_quarters" = the bottom and the top n // 4 layers
 (n = num_hidden_layers from the model config), the middle half gets no adapter (configs/train_mt_v1_outer.yaml),
 or "middle_half" = the complement, only the middle half (configs/train_mt_v1_middle.yaml).
 lora.target_parameters (peft >= 0.17): parameters that are not nn.Linear, e.g. the fused MoE experts of gpt-oss
@@ -152,16 +153,21 @@ def main():
 def lora_kwargs(cfg: dict) -> dict:
     lora = dict(cfg["lora"])
     n_layers = None
-    if lora.get("layers_to_transform") in ("outer_quarters", "middle_half"):
+    ltt = lora.get("layers_to_transform")
+    if ltt in ("outer_quarters", "middle_half") or isinstance(ltt, dict):
         from transformers import AutoConfig
 
         n = AutoConfig.from_pretrained(cfg["model"]["path"]).num_hidden_layers
         k = n // 4
-        outer = list(range(k)) + list(range(n - k, n))
-        if lora["layers_to_transform"] == "outer_quarters":
-            lora["layers_to_transform"] = outer
-        else:
+        if ltt == "outer_quarters":
+            lora["layers_to_transform"] = list(range(k)) + list(range(n - k, n))
+        elif ltt == "middle_half":
             lora["layers_to_transform"] = list(range(k, n - k))
+        else:  # {bottom: B, top: T}: the first B (next to the embeddings) and the last T layers (layer ablation)
+            b, t = int(ltt.get("bottom", 0)), int(ltt.get("top", 0))
+            if b < 0 or t < 0 or b + t == 0 or b + t > n:
+                raise SystemExit(f"layers_to_transform {ltt}: need 0 < bottom + top <= {n}")
+            lora["layers_to_transform"] = list(range(b)) + list(range(n - t, n))
         frozen = sorted(set(range(n)) - set(lora["layers_to_transform"]))
         print(f"LoRA on layers {lora['layers_to_transform']} of {n}; layers {frozen} frozen")
     if lora.get("target_parameters") and lora.get("layers_to_transform") is not None:

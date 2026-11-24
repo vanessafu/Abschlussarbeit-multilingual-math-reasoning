@@ -17,6 +17,10 @@ Outputs: outputs/eval/<run_name>/
     summary.json                             accuracy per prompt version x language
     <prompt_version>/predictions_<lang>.jsonl
 
+Translate-test (scripts/translate_test.py): data.question_lang {test lang: language of the text in that column},
+e.g. {sw: en} when the sw column holds the English translation of the Swahili problem. The prompt and the answer
+extraction / scoring then use that language; results stay under the test language (sw).
+
 Re-running into an existing run directory only adds the (prompt version, language) pairs that are not in
 its summary.json yet (e.g. a newly added prompt version); --set overwrite=true re-runs all listed pairs.
 Other results in summary.json are always kept. Versions with a pivot instruction language (en / zh) run
@@ -85,18 +89,20 @@ def main():
     backend = load_backend(cfg["backend"], cfg["model"]["path"], dtype=cfg["model"]["dtype"],
                            seed=gen["seed"], **cfg.get("backend_kwargs", {}))
 
+    qlang = cfg["data"].get("question_lang") or {}
     for version_name, lang in todo:
         version = PROMPT_VERSIONS[version_name]
+        plang = qlang.get(lang, lang)  # language of the question text (translate-test: the translation's)
         max_new_tokens = gen["max_new_tokens"]["cot" if version.cot else "direct"]
         if chat_tok is None:
-            prompts = [build_math_prompt(ex[lang], version, lang) for ex in data]
+            prompts = [build_math_prompt(ex[lang], version, plang) for ex in data]
         else:
             user = cfg["model"].get("chat_user", "plain")
             kw = cfg["model"].get("chat_template_kwargs") or {}  # gpt-oss: reasoning_effort
-            prompts = [build_math_chat_prompt(ex[lang], version, lang, chat_tok, user, **kw) for ex in data]
+            prompts = [build_math_chat_prompt(ex[lang], version, plang, chat_tok, user, **kw) for ex in data]
         t0 = time.time()
         completions, truncated = backend.generate(prompts, max_new_tokens, gen["temperature"], gen["top_p"],
-                                                  stop=stop_strings(version, lang), top_k=gen.get("top_k", -1),
+                                                  stop=stop_strings(version, plang), top_k=gen.get("top_k", -1),
                                                   skip_special_tokens=gen.get("skip_special_tokens", True))
         print(f"[{version_name} | {lang}] {len(prompts)} prompts in {time.time() - t0:.1f}s")
 
@@ -105,15 +111,15 @@ def main():
             # gpt-oss: strict = the final-channel answer only; robust falls back to the reasoning when the model
             # ended without a final message (not when it was cut off). Other models: final = whole completion.
             reasoning, final = split_reasoning(comp, cfg["model"].get("think", False))
-            pred = extract_answer(final or "", version, lang)
+            pred = extract_answer(final or "", version, plang)
             if final is None and trunc:
                 robust, source = None, "none"
             else:
-                robust, source = extract_answer_robust(final if final is not None else reasoning, version, lang, trunc)
+                robust, source = extract_answer_robust(final if final is not None else reasoning, version, plang, trunc)
             records.append({"id": ex["id"], "gold": ex["answer"], "pred": pred,
                             "pred_robust": robust, "pred_source": source, "truncated": trunc,
                             "has_final": final is not None,
-                            "correct": score(pred, ex["answer"], cfg["metrics"], robust, lang),
+                            "correct": score(pred, ex["answer"], cfg["metrics"], robust, plang),
                             "completion": comp, "prompt": prompt})
         write_jsonl(records, out_dir / version_name / f"predictions_{lang}.jsonl")
         summary.setdefault(version_name, {})[lang] = accuracy(records, cfg["metrics"])

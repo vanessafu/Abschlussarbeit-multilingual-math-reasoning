@@ -6,7 +6,8 @@
 #      (scripts/select_checkpoint_mt_mr.py)
 #   3. PolyMath low + medium in thinking mode (scripts/eval_polymath_thinking.sh, c1, en de sw uzn hsb dsb)
 #   sbatch --time=24:00:00 --job-name=mt3-8b-all scripts/slurm/run.sbatch scripts/run_mt_v3_8b.sh configs/train_mt_v3_8b_all.yaml
-#   SKIP_TRAIN=1: checkpoints exist, steps 2-3 only.
+#   SKIP_TRAIN=1: checkpoints exist, steps 2-3 only. EVAL_LEVELS="low" (default "low medium"): PolyMath levels.
+#   DELETE_MERGED=1: delete the merged model (~16 GB) after the eval (the adapters stay; layer ablation).
 # Results: outputs/eval/polymath_thinking/Qwen3-8B-mt_v3_8b_<variant>__polymath-{low,medium}/,
 #   tables: python scripts/polymath_thinking_compare.py
 set -euo pipefail
@@ -17,4 +18,8 @@ if [[ -z "${SKIP_TRAIN:-}" ]]; then
 fi
 MERGED=$(python scripts/select_checkpoint_mt_mr.py --config "$CONFIG" | tee /dev/stderr | sed -n "s/^MERGED=//p" | tail -n 1)
 echo ">>> evaluating $MERGED ($(cat "$MERGED/selected_checkpoint.txt"))"
-LEVELS="low medium" scripts/eval_polymath_thinking.sh "$MERGED"
+LEVELS="${EVAL_LEVELS:-low medium}" scripts/eval_polymath_thinking.sh "$MERGED"
+if [[ -n "${DELETE_MERGED:-}" && -f "$MERGED/selected_checkpoint.txt" ]]; then
+  cp "$MERGED/selected_checkpoint.txt" "$(dirname "$MERGED")/selected_checkpoint.txt"
+  rm -rf "${MERGED:?}"
+fi

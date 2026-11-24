@@ -1,0 +1,96 @@
+# Layer ablation (scripts/run_layer_ablation.sh): configs/train_mt_v3_8b_outer.yaml with LoRA on the first 13
+# and the last 13 of the 36 layers. Generated, do not edit: change the outer config and rerun the script.
+seed: 42
+output_dir: /home/atuin/b279bb/b279bb39/mmr/checkpoints/mt_v3_8b_b13_t13
+model:
+  path: /home/atuin/b279bb/b279bb39/mmr/models/Qwen3-8B
+  chat_template: true
+  chat_template_kwargs:
+    enable_thinking: false
+dev_sets:
+- name: sw
+  path: data/dev/MT/flores_v1/swh_Latn.jsonl
+  src_name: Swahili
+  tgt_name: English
+  n: 500
+- name: uz
+  path: data/dev/MT/flores_v1/uzn_Latn.jsonl
+  src_name: Northern Uzbek
+  tgt_name: English
+  n: 500
+- name: hsb
+  path: data/dev/MT/de-hsb_mt_dev.jsonl
+  src_col: hsb
+  tgt_col: de
+  src_name: Upper Sorbian
+  tgt_name: German
+  n: 500
+- name: dsb
+  path: data/dev/MT/de-dsb_mt_dev.jsonl
+  src_col: dsb
+  tgt_col: de
+  src_name: Lower Sorbian
+  tgt_name: German
+  n: 500
+selection:
+  chrf_weight: 1.0
+  mr_weight: 1.0
+data:
+- path: data/train/MT/v1/swh_Latn.jsonl
+  src_name: Swahili
+  tgt_name: English
+  format: zeroshot_chat
+  sample: 20000
+- path: data/train/MT/v1/uzn_Latn.jsonl
+  src_name: Northern Uzbek
+  tgt_name: English
+  format: zeroshot_chat
+  sample: 20000
+- path: data/train/MT/sorbian/train_de-hsb_2026.csv
+  src_col: hsb
+  tgt_col: de
+  src_name: Upper Sorbian
+  tgt_name: German
+  format: zeroshot_chat
+  sample: 20000
+- path: data/train/MT/sorbian/train_de-dsb_2026.csv
+  src_col: dsb
+  tgt_col: de
+  src_name: Lower Sorbian
+  tgt_name: German
+  format: zeroshot_chat
+  sample: 20000
+- path: data/train/MR/replay_qwen3-8b.jsonl
+  format: prompt_completion
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+  - gate_proj
+  - up_proj
+  - down_proj
+  layers_to_transform:
+    bottom: 13
+    top: 13
+training:
+  num_train_epochs: 1
+  per_device_train_batch_size: 2
+  gradient_accumulation_steps: 32
+  learning_rate: 0.0001
+  lr_scheduler_type: cosine
+  warmup_steps: 0.03
+  bf16: true
+  model_init_kwargs:
+    dtype: bfloat16
+  gradient_checkpointing: true
+  max_length: 8192
+  logging_steps: 10
+  save_strategy: steps
+  save_steps: 200
+  save_only_model: true
+  report_to: none

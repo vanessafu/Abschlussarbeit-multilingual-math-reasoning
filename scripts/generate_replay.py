@@ -12,6 +12,8 @@ format, \\boxed answers and the way the model answers, instead of teaching anyth
 2. Solve: user turn = question + Qwen's math instruction "Please reason step by step, and put your final answer
    within \\boxed{}." (deliberately not the c1 eval prompt), chat template with enable_thinking=true, sampling as
    recommended for thinking mode (0.6 / 0.95 / top_k 20), max --max_tokens.
+   DeepMath-103K (English only, scripts/prepare_deepmath.py -> data/train/MR/deepmath_sources.jsonl): no de rows,
+   step 1 is skipped; --src / --out / --per_bucket as in scripts/run_controls.sh.
 3. Keep: closed </think>, not truncated, \\boxed answer after </think> correct (math_verify), completion
    <= --max_completion_tokens tokens. Correct = math_verify, or as a normalized number (German
    decimal comma: "36,00" = 36). completion = the generated text + "<|im_end|>" (the opening <think> is
@@ -64,7 +66,7 @@ de = [r for r in rows if r["lang"] == "de"]
 prompts = [chat([{"role": "system", "content": TRANSLATE_SYSTEM},
                  {"role": "user", "content": TRANSLATE_USER.format(q=r["question"])}], tok, enable_thinking=False)
            for r in de]
-outs = llm.generate(prompts, SamplingParams(temperature=0.0, max_tokens=2048))
+outs = llm.generate(prompts, SamplingParams(temperature=0.0, max_tokens=2048)) if de else []  # DeepMath: en only
 for r, o in zip(de, outs):
     t = o.outputs[0]
     r["question_en"], r["question"] = r["question"], t.text.strip()

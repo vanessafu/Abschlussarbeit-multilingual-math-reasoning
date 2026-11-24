@@ -1,0 +1,46 @@
+# Control 1b (English MR only, DeepMath): no MT, no replay; DeepMath-103K problems (English) solved by Qwen3-8B
+# itself in thinking mode (scripts/prepare_deepmath.py + scripts/generate_replay.py, correct and <= 6000 tokens only,
+# <= 8000 rows ~ the training-token budget of v3 outer). Same LoRA / lr / epochs / selection as v3 outer.
+# 1 epoch = ~125 steps -> checkpoint every 25 steps.
+#   sbatch --time=24:00:00 --job-name=mr_deepmath_8b_outer scripts/slurm/run.sbatch scripts/run_mt_v3_8b.sh configs/control/mr_deepmath_8b_outer.yaml   (scripts/run_controls.sh)
+seed: 42
+output_dir: /home/atuin/b279bb/b279bb39/mmr/checkpoints/mr_deepmath_8b_outer  # checkpoint-*/ (adapters), dev_scores.json, best merged model
+
+model:
+  path: /home/atuin/b279bb/b279bb39/mmr/models/Qwen3-8B
+  chat_template: true
+  chat_template_kwargs: {enable_thinking: false}   # MT rows (training and dev chrF++)
+
+dev_sets:                           # scripts/select_checkpoint_mt_mr.py (zero-shot: no demonstrations)
+  - {name: sw, path: data/dev/MT/flores_v1/swh_Latn.jsonl, src_name: Swahili, tgt_name: English, n: 500}
+  - {name: uz, path: data/dev/MT/flores_v1/uzn_Latn.jsonl, src_name: Northern Uzbek, tgt_name: English, n: 500}
+  - {name: hsb, path: data/dev/MT/de-hsb_mt_dev.jsonl, src_col: hsb, tgt_col: de, src_name: Upper Sorbian, tgt_name: German, n: 500}
+  - {name: dsb, path: data/dev/MT/de-dsb_mt_dev.jsonl, src_col: dsb, tgt_col: de, src_name: Lower Sorbian, tgt_name: German, n: 500}
+selection: {chrf_weight: 1.0, mr_weight: 1.0}   # score = mean chrF++ + mean dev MR acc (%)
+
+data:
+  - {path: data/train/MR/deepmath_qwen3-8b.0.jsonl, format: prompt_completion}   # en, <= 4000 kept (shard 0)
+  - {path: data/train/MR/deepmath_qwen3-8b.1.jsonl, format: prompt_completion}   # en, <= 4000 kept (shard 1)
+
+lora:                               # peft.LoraConfig; embed_tokens / lm_head are not trained
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+  layers_to_transform: outer_quarters  # bottom + top num_hidden_layers // 4 (8B: layers 0-8 + 27-35 of 36)
+training:                           # passed straight to trl.SFTConfig
+  num_train_epochs: 1
+  per_device_train_batch_size: 2    # replay rows up to ~6k tokens
+  gradient_accumulation_steps: 32   # effective batch 64, as v2
+  learning_rate: 1.0e-4             # milder than v2 (2e-4)
+  lr_scheduler_type: cosine
+  warmup_steps: 0.03                # float < 1 = ratio
+  bf16: true
+  model_init_kwargs: {dtype: bfloat16}
+  gradient_checkpointing: true
+  max_length: 8192                  # replay completions <= 6000 tokens (generate_replay.py); longer rows are dropped
+  logging_steps: 10
+  save_strategy: steps
+  save_steps: 25
+  save_only_model: true
+  report_to: none
