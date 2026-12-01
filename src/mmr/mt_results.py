@@ -68,6 +68,50 @@ def load_correct(run_dir: Path, version: str, lang: str, metric: str = "acc_math
     return pd.Series({r["id"]: bool(r["correct"][key]) for r in rows}, dtype=float)
 
 
+def seed_dirs(run_dir: Path) -> dict[int, Path]:
+    """Sampling seeds of one eval run: run_dir itself = seed 42 (the original run), plus every sibling
+    <run_dir>__seed<s> (scripts/eval_polymath_thinking.sh SEED=s)."""
+    out = {42: run_dir} if run_dir.exists() else {}
+    for d in run_dir.parent.glob(f"{run_dir.name}__seed*"):
+        m = re.search(r"__seed(\d+)$", d.name)
+        if m:
+            out[int(m[1])] = d
+    return dict(sorted(out.items()))
+
+
+def seed_cell(model_dir: Path, ref_dir: Path, version: str, lang: str, metric: str = "acc_math_verify",
+              ref_version: str | None = None, only: list[int] | None = None) -> dict | None:
+    """Multi-seed accuracy of (model, prompt version, language) and its paired difference to the reference run,
+    over the seeds that BOTH have for this cell (same seeds = the same samples on both sides): per-problem
+    correctness averaged over those seeds, then paired_delta over the problems. A seed counts once its
+    predictions file exists (written in one go after generation). Returns {acc, n (seeds), seeds, delta, lo, hi}
+    (delta / lo / hi None when model and reference are the same cell), or None if the cell has no run yet.
+    only: restrict to these seeds (e.g. [42]: the reference row of the single-seed runs)."""
+    ref_version = ref_version or version
+    have = {s: d for s, d in seed_dirs(model_dir).items() if (d / version / f"predictions_{lang}.jsonl").exists()}
+    ref = {s: d for s, d in seed_dirs(ref_dir).items() if (d / ref_version / f"predictions_{lang}.jsonl").exists()}
+    seeds = sorted(set(have) & set(ref) & (set(only) if only else set(have)))
+    if not seeds:
+        return None
+    m = pd.concat([load_correct(have[s], version, lang, metric) for s in seeds], axis=1).mean(axis=1)
+    out = {"acc": float(m.mean()), "n": len(seeds), "seeds": seeds, "delta": None, "lo": None, "hi": None}
+    if model_dir == ref_dir and version == ref_version:
+        return out
+    b = pd.concat([load_correct(ref[s], ref_version, lang, metric) for s in seeds], axis=1).mean(axis=1)
+    out["delta"], out["lo"], out["hi"] = paired_delta(m, b)
+    return out
+
+
+def fmt_seed_cell(c: dict | None) -> str:
+    """"acc (delta [95% CI])*" in pp, or "-"."""
+    if c is None:
+        return "-"
+    if c["delta"] is None:
+        return f"{c['acc']:.3f}"
+    sig = "*" if c["lo"] > 0 or c["hi"] < 0 else ""
+    return f"{c['acc']:.3f} ({100 * c['delta']:+.1f} [{100 * c['lo']:+.1f}, {100 * c['hi']:+.1f}]){sig}"
+
+
 def paired_delta(model: pd.Series, base: pd.Series) -> tuple[float, float, float]:
     """Accuracy difference model - base with a paired 95% CI."""
     d = (model - base.reindex(model.index)).dropna()

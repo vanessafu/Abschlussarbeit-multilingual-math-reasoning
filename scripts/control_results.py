@@ -1,6 +1,8 @@
 """Control experiments for MT LoRA v3 outer on Qwen3-8B (scripts/run_controls.sh), PolyMath low / medium in thinking
 mode (c1, sampling, 32k tokens), math_verify_robust; every cell: acc (delta to Qwen3-8B in pp [paired 95% CI],
-* = CI excludes 0). Runs that are not finished are listed as pending.
+* = CI excludes 0), averaged over the sampling seeds that the run and Qwen3-8B both have (column seeds: 42 + the
+__seed<s> runs of scripts/eval_run_seed.sh; translate-test has seed 42 only, so it is compared to Qwen3-8B seed 42).
+Runs that are not finished are listed as pending.
 
     python scripts/control_results.py   -> outputs/eval/control_results.md
 
@@ -12,11 +14,11 @@ from pathlib import Path
 
 import yaml
 
-from mmr.mt_results import load_correct, paired_delta
+from mmr.mt_results import fmt_seed_cell, seed_cell
 
 PM = Path("outputs/eval/polymath_thinking")
 TT = Path("outputs/eval/translate_test")
-CK = Path("/home/atuin/b279bb/b279bb39/mmr/checkpoints")
+CKS = [Path("/hnvme/workspace/b279bb39-mmr/checkpoints"), Path("/home/atuin/b279bb/b279bb39/mmr/checkpoints")]
 OUT = Path("outputs/eval/control_results.md")
 METRIC = "acc_math_verify_robust"
 LANGS = ["en", "de", "sw", "uzn", "hsb", "dsb"]
@@ -44,39 +46,38 @@ def summary(d: Path) -> dict | None:
     return json.loads(f.read_text()) if f.exists() else None
 
 
-def cell(d: Path, version: str, lang: str, ref: Path, ref_version: str = NATIVE) -> str | None:
-    s = summary(d)
-    if not s or lang not in s.get(version, {}):
-        return None
-    a = s[version][lang][METRIC]
-    if d == ref and version == ref_version:
-        return f"{a:.3f}"
-    m, lo, hi = paired_delta(load_correct(d, version, lang, METRIC), load_correct(ref, ref_version, lang, METRIC))
-    return f"{a:.3f} ({100 * m:+.1f} [{100 * lo:+.1f}, {100 * hi:+.1f}]){'*' if lo > 0 or hi < 0 else ''}"
+def cell(d: Path, version: str, lang: str, ref: Path, ref_version: str = NATIVE, only=None) -> dict | None:
+    """Multi-seed cell (mmr.mt_results.seed_cell): seeds that the run and the reference both have."""
+    return seed_cell(d, ref, version, lang, METRIC, ref_version, only)
 
 
 def table(rows: list[tuple[str, Path, str]], langs: list[str], ref: Path, ref_version: str = NATIVE) -> list[str]:
-    out = ["| model | " + " | ".join(langs) + " | mean |", "|:--" * (len(langs) + 2) + "|"]
-    for label, d, version in rows:
-        cells = [cell(d, version, l, ref, ref_version) for l in langs]
-        if all(c is None for c in cells):
-            out.append(f"| {label} | " + " | ".join("pending" for _ in langs) + " | |")
+    out = ["| model | seeds | " + " | ".join(langs) + " | mean |", "|:--|--:" + "|:--" * (len(langs) + 1) + "|"]
+    n_ref = max((c["n"] for l in langs if (c := cell(ref, ref_version, l, ref, ref_version))), default=0)
+    n_min = min((c["n"] for _, d, v in rows for l in langs if (c := cell(d, v, l, ref, ref_version))), default=0)
+    if n_ref > 1 and n_min == 1:  # single-seed rows are compared to the reference's seed 42: show it
+        rows = rows[:1] + [(f"{rows[0][0]}, seed 42 only (reference of the 1-seed rows)", ref, ref_version, [42])] + rows[1:]
+    for label, d, version, *only in rows:
+        cs = [cell(d, version, l, ref, ref_version, only[0] if only else None) for l in langs]
+        if all(c is None for c in cs):
+            out.append(f"| {label} | 0 | " + " | ".join("pending" for _ in langs) + " | |")
             continue
-        s = summary(d)[version]
-        accs = [s[l][METRIC] for l in langs if l in s]
-        mean = f"{sum(accs) / len(accs):.3f}" if len(accs) == len(langs) else ""
-        out.append(f"| {label} | " + " | ".join(c or "-" for c in cells) + f" | {mean} |")
+        ns = "/".join(map(str, sorted({c["n"] for c in cs if c})))
+        mean = f"{sum(c['acc'] for c in cs) / len(cs):.3f}" if all(cs) else ""
+        out.append(f"| {label} | {ns} | " + " | ".join(fmt_seed_cell(c) for c in cs) + f" | {mean} |")
     return out
 
 
 def dev_row(label: str, run: str | None) -> str:
     if run is None:
         return ""
-    f = CK / run / "dev_scores.json"
+    f = next((c / run / "dev_scores.json" for c in CKS if (c / run / "dev_scores.json").exists()), CKS[1] / run / "dev_scores.json")
     if not f.exists():
         return f"| {label} | pending | | | | |"
     r = json.loads(f.read_text())
     best = r.get("best")
+    if best is None:  # checkpoint selection still running
+        return f"| {label} | selecting ({len(r)} steps scored) | | | | |"
     s, s0 = r[str(best)], r["0"]
     fmt = max(v["no_think_close"] for v in s["format"].values())
     chrf = " / ".join(f"{s['chrf'][k]:.1f}" for k in ["sw", "uz", "hsb", "dsb"])
