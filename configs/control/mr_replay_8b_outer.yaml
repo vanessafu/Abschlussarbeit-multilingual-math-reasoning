@@ -1,12 +1,13 @@
 # Control 1a (MR only, replay): configs/train_mt_v3_8b_outer.yaml WITHOUT the 80k MT rows, only the self-distilled
 # replay (en + de, 5871 rows, scripts/generate_replay.py). Same LoRA / lr / epochs / selection as v3 outer: does the
 # replay alone explain the v3 gains (hsb / dsb)? 1 epoch = ~92 steps -> checkpoint every 20 steps.
+# Helma H100 (models / checkpoints in the workspace /hnvme/workspace/b279bb39-mmr).
 #   sbatch --time=24:00:00 --job-name=mr_replay_8b_outer scripts/slurm/run.sbatch scripts/run_mt_v3_8b.sh configs/control/mr_replay_8b_outer.yaml   (scripts/run_controls.sh)
 seed: 42
-output_dir: /home/atuin/b279bb/b279bb39/mmr/checkpoints/mr_replay_8b_outer  # checkpoint-*/ (adapters), dev_scores.json, best merged model
+output_dir: /hnvme/workspace/b279bb39-mmr/checkpoints/mr_replay_8b_outer  # checkpoint-*/ (adapters), dev_scores.json, best merged model
 
 model:
-  path: /home/atuin/b279bb/b279bb39/mmr/models/Qwen3-8B
+  path: /hnvme/workspace/b279bb39-mmr/models/Qwen3-8B
   chat_template: true
   chat_template_kwargs: {enable_thinking: false}   # MT rows (training and dev chrF++)
 

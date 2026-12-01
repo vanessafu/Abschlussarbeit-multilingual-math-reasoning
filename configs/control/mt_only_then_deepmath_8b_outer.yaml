@@ -2,12 +2,13 @@
 # (configs/control/mt_only_8b_outer.yaml), trained on the English DeepMath data of control 1b (same rows, same
 # settings), so stage 2 vs 1b differs only in the MT stage before it (QAlign-style: Zhu et al. 2024).
 # Dev step 0 = the stage-1 model. 1 epoch = ~125 steps -> checkpoint every 25 steps.
+# Helma H100 (models / checkpoints in the workspace /hnvme/workspace/b279bb39-mmr).
 #   sbatch --time=24:00:00 --job-name=mt_only_then_deepmath_8b_outer scripts/slurm/run.sbatch scripts/run_mt_v3_8b.sh configs/control/mt_only_then_deepmath_8b_outer.yaml   (scripts/run_controls.sh)
 seed: 42
-output_dir: /home/atuin/b279bb/b279bb39/mmr/checkpoints/mt_only_then_deepmath_8b_outer  # checkpoint-*/ (adapters), dev_scores.json, best merged model
+output_dir: /hnvme/workspace/b279bb39-mmr/checkpoints/mt_only_then_deepmath_8b_outer  # checkpoint-*/ (adapters), dev_scores.json, best merged model
 
 model:
-  path: /home/atuin/b279bb/b279bb39/mmr/checkpoints/mt_only_8b_outer/Qwen3-8B-mt_only_8b_outer
+  path: /hnvme/workspace/b279bb39-mmr/checkpoints/mt_only_8b_outer/Qwen3-8B-mt_only_8b_outer
   chat_template: true
   chat_template_kwargs: {enable_thinking: false}   # MT rows (training and dev chrF++)
 

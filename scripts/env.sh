@@ -1,17 +1,22 @@
 # Cluster environment for FAU NHR Alex. Source it (login node, interactive job, or sbatch script):
 #   source scripts/env.sh
 
-module purge
-module load uv/0.11.4
+module purge || true   # Helma: sticky gpu-env module -> error message, not fatal
+module load uv/0.11.4 2>/dev/null || true   # only for setup_env.sh; not installed on Helma
 # nvcc for JIT kernels (vLLM's flashinfer sampler); must match torch's CUDA (13.0). Sets CUDA_HOME.
 module load cuda/13.0.2
 
 export MMR_SW_ROOT="${MMR_SW_ROOT:-$HOME/mmr-env}"
+# Helma (H100): compute nodes do not mount /home/atuin (Alex' $WORK) -> models / checkpoints in the Helma workspace
+# /hnvme/workspace/$USER-mmr (ws_allocate mmr 90; expires, extend with ws_extend mmr 90). Alex: $WORK/mmr on atuin.
+if [[ -d "/hnvme/workspace/$USER-mmr" ]]; then
+  export MMR_DATA_ROOT="${MMR_DATA_ROOT:-/hnvme/workspace/$USER-mmr}"
+fi
 export MMR_DATA_ROOT="${MMR_DATA_ROOT:-$WORK/mmr}"
 export MMR_VENV="$MMR_SW_ROOT/venv"
 # models downloaded with `hf download <id> --local-dir $MMR_MODEL_ROOT/<name>`, on $WORK (few large files: the
 # group limit on $WORK is the inode count, not the size; $HOME has only ~105 GB). Moved from $HOME/mmr-models 2026-11-13.
-export MMR_MODEL_ROOT="${MMR_MODEL_ROOT:-$WORK/mmr/models}"
+export MMR_MODEL_ROOT="${MMR_MODEL_ROOT:-$MMR_DATA_ROOT/models}"
 
 # uv: cache on the same filesystem as the venv
 export UV_CACHE_DIR="$MMR_SW_ROOT/cache/uv"

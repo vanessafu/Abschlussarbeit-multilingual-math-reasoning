@@ -21,6 +21,7 @@ format, \\boxed answers and the way the model answers, instead of teaching anyth
 """
 import argparse
 import json
+import os
 import re
 from collections import Counter
 from pathlib import Path
@@ -38,7 +39,7 @@ TRANSLATE_USER = ("Translate the following English math problem into German. Kee
 MATH_INSTRUCTION = "Please reason step by step, and put your final answer within \\boxed{}."
 
 p = argparse.ArgumentParser()
-p.add_argument("--model", default="/home/atuin/b279bb/b279bb39/mmr/models/Qwen3-8B")
+p.add_argument("--model", default=f"{os.environ.get('MMR_MODEL_ROOT', '/home/atuin/b279bb/b279bb39/mmr/models')}/Qwen3-8B")
 p.add_argument("--src", default="data/train/MR/replay_sources.jsonl")
 p.add_argument("--out", default="data/train/MR/replay_qwen3-8b.jsonl")
 p.add_argument("--per_bucket", type=int, default=1500, help="kept rows per (lang, gsm8k / math)")

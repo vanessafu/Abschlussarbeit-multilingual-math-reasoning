@@ -5,7 +5,7 @@ the translation's language, mmr.evaluate data.question_lang).
     python scripts/translate_test.py --translator nllb             # NLLB-200 3.3B (HF, beam 4), -> English
     python scripts/translate_test.py --translator qwen --name qwen3-8b                       # Qwen3-8B itself
     python scripts/translate_test.py --translator qwen --name mt_v3_8b_outer \\
-        --model /home/atuin/b279bb/b279bb39/mmr/checkpoints/mt_v3_8b_outer/Qwen3-8B-mt_v3_8b_outer
+        --model $MMR_DATA_ROOT/checkpoints/mt_v3_8b_outer/Qwen3-8B-mt_v3_8b_outer
     python scripts/translate_test.py --translator qwen --name mt_v3_8b_outer-pivot --pivot --model ...  # hsb/dsb -> de
 -> data/test/polymath_tt/<name>/{low,medium}.jsonl   as data/test/polymath/*.jsonl (en kept, the other columns
                                                      replaced by their translations)
@@ -26,6 +26,7 @@ verbatim (whitespace ignored), e.g. also $\\triangle ABC$ -> "triangle ABC".
 """
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 
@@ -42,7 +43,7 @@ MATH = re.compile(r"\$\$.+?\$\$|\$.+?\$|\\\(.+?\\\)|\\\[.+?\\\]", re.S)
 p = argparse.ArgumentParser()
 p.add_argument("--translator", choices=["nllb", "qwen"], required=True)
 p.add_argument("--name", help="output folder (default: nllb-200-3.3B / the model's folder name)")
-p.add_argument("--model", help="default: $WORK/mmr/models/nllb-200-3.3B or Qwen3-8B")
+p.add_argument("--model", help="default: $MMR_MODEL_ROOT/nllb-200-3.3B or Qwen3-8B")
 p.add_argument("--pivot", action="store_true", help="hsb / dsb -> German, de untouched (MT LoRA directions)")
 p.add_argument("--levels", nargs="*", default=["low", "medium"])
 p.add_argument("--src_dir", default="data/test/polymath")
@@ -50,7 +51,7 @@ p.add_argument("--out_dir", default="data/test/polymath_tt")
 p.add_argument("--batch_size", type=int, default=32)
 p.add_argument("--limit", type=int, help="smoke test: first N problems per level")
 args = p.parse_args()
-root = "/home/atuin/b279bb/b279bb39/mmr/models"
+root = os.environ.get("MMR_MODEL_ROOT", "/home/atuin/b279bb/b279bb39/mmr/models")  # scripts/env.sh
 model = args.model or f"{root}/{'nllb-200-3.3B' if args.translator == 'nllb' else 'Qwen3-8B'}"
 name = args.name or Path(model).name
 tgt = {l: (PIVOT[l] if args.pivot else "en") for l in LANGS}
