@@ -1,0 +1,50 @@
+# Math-domain MT (QAlign stage I style) instead of general-domain MT: GSM8K / MATH train questions translated into
+# sw / uzn / hsb / dsb by GPT (scripts/translate_math_mt_gpt.py -> data/train/MT/math/<lang>.jsonl, 10k parallel
+# questions, ~2x the target tokens of the 20k general sentences) and trained X -> en (original English target).
+# Everything else as configs/train_mt_v3en_8b_outer.yaml (all -> en, replay, outer LoRA, selection on the same
+# general-domain dev chrF++ + dev MR): the comparison v3en vs this run isolates the DOMAIN of the MT data.
+#   sbatch --time=24:00:00 --job-name=mt-math-8b-outer scripts/slurm/run_helma.sbatch scripts/run_mt_v3_8b.sh configs/train_mt_math_8b_outer.yaml
+seed: 42
+output_dir: /hnvme/workspace/b279bb39-mmr/checkpoints/mt_math_8b_outer  # checkpoint-*/ (adapters), dev_scores.json, best merged model
+
+model:
+  path: /hnvme/workspace/b279bb39-mmr/models/Qwen3-8B
+  chat_template: true
+  chat_template_kwargs: {enable_thinking: false}   # MT rows (training and dev chrF++)
+
+dev_sets:                           # scripts/select_checkpoint_mt_mr.py (zero-shot: no demonstrations)
+  - {name: sw, path: data/dev/MT/flores_v1/swh_Latn.jsonl, src_name: Swahili, tgt_name: English, n: 500}
+  - {name: uz, path: data/dev/MT/flores_v1/uzn_Latn.jsonl, src_name: Northern Uzbek, tgt_name: English, n: 500}
+  - {name: hsb, path: data/dev/MT/de-hsb_mt_dev.en.jsonl, src_col: hsb, tgt_col: en, src_name: Upper Sorbian, tgt_name: English, n: 500}
+  - {name: dsb, path: data/dev/MT/de-dsb_mt_dev.en.jsonl, src_col: dsb, tgt_col: en, src_name: Lower Sorbian, tgt_name: English, n: 500}
+selection: {chrf_weight: 1.0, mr_weight: 1.0}   # score = mean chrF++ + mean dev MR acc (%)
+
+data:
+  - {path: data/train/MT/math/sw.jsonl, src_name: Swahili, tgt_name: English, format: zeroshot_chat}
+  - {path: data/train/MT/math/uzn.jsonl, src_name: Northern Uzbek, tgt_name: English, format: zeroshot_chat}
+  - {path: data/train/MT/math/hsb.jsonl, src_name: Upper Sorbian, tgt_name: English, format: zeroshot_chat}
+  - {path: data/train/MT/math/dsb.jsonl, src_name: Lower Sorbian, tgt_name: English, format: zeroshot_chat}
+  - {path: data/train/MR/replay_qwen3-8b.jsonl, format: prompt_completion}   # en + de, 1500 per (lang, gsm8k / math)
+
+lora:                               # peft.LoraConfig; embed_tokens / lm_head are not trained
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+  layers_to_transform: outer_quarters  # bottom + top num_hidden_layers // 4 (8B: layers 0-8 + 27-35 of 36)
+training:                           # passed straight to trl.SFTConfig
+  num_train_epochs: 1               # (80k MT + ~6k replay) / 64 per step -> ~1350 steps
+  per_device_train_batch_size: 2    # replay rows up to ~6k tokens
+  gradient_accumulation_steps: 32   # effective batch 64, as v2
+  learning_rate: 1.0e-4             # milder than v2 (2e-4)
+  lr_scheduler_type: cosine
+  warmup_steps: 0.03                # float < 1 = ratio
+  bf16: true
+  model_init_kwargs: {dtype: bfloat16}
+  gradient_checkpointing: true
+  max_length: 8192                  # replay completions <= 6000 tokens (generate_replay.py); longer rows are dropped
+  logging_steps: 10
+  save_strategy: steps
+  save_steps: 200
+  save_only_model: true
+  report_to: none

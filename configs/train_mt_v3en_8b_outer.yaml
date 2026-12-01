@@ -1,0 +1,53 @@
+# MT LoRA v3 outer with ALL MT directions -> English: as configs/train_mt_v3_8b_outer.yaml (same LoRA, lr, replay,
+# selection, the same 20k source rows per file: mmr.train samples seed 0 over the unchanged row order), but
+# hsb / dsb -> en instead of -> de. The English side is a GPT translation of the German side
+# (scripts/translate_sorbian_de_en_gpt.py -> data/train/MT/sorbian/train_de-{hsb,dsb}_2026.en.csv,
+# data/dev/MT/de-{hsb,dsb}_mt_dev.en.jsonl). Question: is English (the language Qwen3-8B thinks in,
+# scripts/cot_language.py) the better pivot for the latent space than German?
+# Dev chrF++ hsb / dsb is against the GPT English, not comparable to the -> de chrF++ of v3; compare on PolyMath.
+# Helma H100 (models / checkpoints in the workspace /hnvme/workspace/b279bb39-mmr):
+#   sbatch --time=24:00:00 --job-name=mt3en-8b-outer scripts/slurm/run_helma.sbatch scripts/run_mt_v3_8b.sh configs/train_mt_v3en_8b_outer.yaml
+seed: 42
+output_dir: /hnvme/workspace/b279bb39-mmr/checkpoints/mt_v3en_8b_outer  # checkpoint-*/ (adapters), dev_scores.json, best merged model
+
+model:
+  path: /hnvme/workspace/b279bb39-mmr/models/Qwen3-8B
+  chat_template: true
+  chat_template_kwargs: {enable_thinking: false}   # MT rows (training and dev chrF++)
+
+dev_sets:                           # scripts/select_checkpoint_mt_mr.py (zero-shot: no demonstrations)
+  - {name: sw, path: data/dev/MT/flores_v1/swh_Latn.jsonl, src_name: Swahili, tgt_name: English, n: 500}
+  - {name: uz, path: data/dev/MT/flores_v1/uzn_Latn.jsonl, src_name: Northern Uzbek, tgt_name: English, n: 500}
+  - {name: hsb, path: data/dev/MT/de-hsb_mt_dev.en.jsonl, src_col: hsb, tgt_col: en, src_name: Upper Sorbian, tgt_name: English, n: 500}
+  - {name: dsb, path: data/dev/MT/de-dsb_mt_dev.en.jsonl, src_col: dsb, tgt_col: en, src_name: Lower Sorbian, tgt_name: English, n: 500}
+selection: {chrf_weight: 1.0, mr_weight: 1.0}   # score = mean chrF++ + mean dev MR acc (%)
+
+data:
+  - {path: data/train/MT/v1/swh_Latn.jsonl, src_name: Swahili, tgt_name: English, format: zeroshot_chat, sample: 20000}
+  - {path: data/train/MT/v1/uzn_Latn.jsonl, src_name: Northern Uzbek, tgt_name: English, format: zeroshot_chat, sample: 20000}
+  - {path: data/train/MT/sorbian/train_de-hsb_2026.en.csv, src_col: hsb, tgt_col: en, src_name: Upper Sorbian, tgt_name: English, format: zeroshot_chat, sample: 20000}
+  - {path: data/train/MT/sorbian/train_de-dsb_2026.en.csv, src_col: dsb, tgt_col: en, src_name: Lower Sorbian, tgt_name: English, format: zeroshot_chat, sample: 20000}
+  - {path: data/train/MR/replay_qwen3-8b.jsonl, format: prompt_completion}   # en + de, 1500 per (lang, gsm8k / math)
+
+lora:                               # peft.LoraConfig; embed_tokens / lm_head are not trained
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+  layers_to_transform: outer_quarters  # bottom + top num_hidden_layers // 4 (8B: layers 0-8 + 27-35 of 36)
+training:                           # passed straight to trl.SFTConfig
+  num_train_epochs: 1               # (80k MT + ~6k replay) / 64 per step -> ~1350 steps
+  per_device_train_batch_size: 2    # replay rows up to ~6k tokens
+  gradient_accumulation_steps: 32   # effective batch 64, as v2
+  learning_rate: 1.0e-4             # milder than v2 (2e-4)
+  lr_scheduler_type: cosine
+  warmup_steps: 0.03                # float < 1 = ratio
+  bf16: true
+  model_init_kwargs: {dtype: bfloat16}
+  gradient_checkpointing: true
+  max_length: 8192                  # replay completions <= 6000 tokens (generate_replay.py); longer rows are dropped
+  logging_steps: 10
+  save_strategy: steps
+  save_steps: 200
+  save_only_model: true
+  report_to: none
